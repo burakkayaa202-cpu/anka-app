@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AnkaNotifyJob extends JobService {
     static final boolean DEBUG = false;
+    private static final String TAG = "ANKA";
 
     private static final String DB = "https://anka-apk-default-rtdb.firebaseio.com";
     private static final String CHANNEL = "anka_bildirim";
@@ -39,13 +41,17 @@ public class AnkaNotifyJob extends JobService {
 
     @Override
     public boolean onStartJob(final JobParameters params) {
+        Log.d(TAG, "onStartJob id=" + params.getJobId());
         AnkaAlarmReceiver.schedule(this); // bir sonraki alarmı kur
-        if (!running.compareAndSet(false, true)) return false;
+        if (!running.compareAndSet(false, true)) {
+            Log.d(TAG, "zaten calisiyor, atlandi");
+            return false;
+        }
         new Thread(() -> {
             try {
-                try { check(); } catch (Throwable ignored) { }
-                try { checkPost(); } catch (Throwable ignored) { }
-                try { checkUpdateNotification(); } catch (Throwable ignored) { }
+                try { check(); } catch (Throwable t) { Log.e(TAG, "check hata", t); }
+                try { checkPost(); } catch (Throwable t) { Log.e(TAG, "checkPost hata", t); }
+                try { checkUpdateNotification(); } catch (Throwable t) { Log.e(TAG, "update hata", t); }
             } finally {
                 running.set(false);
                 try { jobFinished(params, false); } catch (Throwable ignored) { }
@@ -72,7 +78,10 @@ public class AnkaNotifyJob extends JobService {
         c.setRequestProperty("User-Agent", "AnkaApp");
         if (accept != null) c.setRequestProperty("Accept", accept);
         lastCode = c.getResponseCode();
-        if (lastCode != 200) return null;
+        if (lastCode != 200) {
+            Log.w(TAG, "HTTP " + lastCode + " <- " + url);
+            return null;
+        }
         InputStream in = c.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
@@ -89,6 +98,7 @@ public class AnkaNotifyJob extends JobService {
             if (s == null || s.isEmpty() || s.equals("null")) return null;
             return new JSONObject(s);
         } catch (Throwable t) {
+            Log.e(TAG, "get hata", t);
             return null;
         }
     }
@@ -150,26 +160,37 @@ public class AnkaNotifyJob extends JobService {
     private void check() {
         SharedPreferences sp = getSharedPreferences("anka", MODE_PRIVATE);
         String user = sp.getString("user", "");
-        if (user.isEmpty()) return;
+        if (user.isEmpty()) {
+            Log.w(TAG, "user bos: site AnkaBridge.setUser cagirmamis");
+            return;
+        }
 
         String base = DB + "/notifications/" + Uri.encode(user) + ".json?orderBy=%22%24key%22";
         String prefKey = "last_" + user;
         String last = sp.getString(prefKey, "");
+        Log.d(TAG, "check user=" + user + " last=" + last);
 
         if (last.isEmpty()) {
             JSONObject first = get(base + "&limitToLast=1");
-            if (lastCode != 200) return;
+            if (lastCode != 200) {
+                Log.w(TAG, "ilk kontrol basarisiz code=" + lastCode + " (Firebase kurallarini kontrol et)");
+                return;
+            }
             String newest = "-";
             if (first != null) {
                 Iterator<String> it = first.keys();
                 if (it.hasNext()) newest = it.next();
             }
             sp.edit().putString(prefKey, newest).apply();
+            Log.d(TAG, "baslangic noktasi kaydedildi: " + newest);
             return;
         }
 
         JSONObject res = get(base + "&startAt=%22" + Uri.encode(last) + "%22");
-        if (lastCode != 200 || res == null) return;
+        if (lastCode != 200 || res == null) {
+            Log.d(TAG, "yeni bildirim yok / code=" + lastCode);
+            return;
+        }
 
         List<String> keys = new ArrayList<>();
         Iterator<String> it = res.keys();
@@ -180,6 +201,7 @@ public class AnkaNotifyJob extends JobService {
         if (keys.isEmpty()) return;
         Collections.sort(keys);
         sp.edit().putString(prefKey, keys.get(keys.size() - 1)).apply();
+        Log.d(TAG, "yeni bildirim sayisi=" + keys.size() + " foreground=" + MainActivity.foreground);
 
         if (MainActivity.foreground) return; // uygulama açıkken site kendisi gösteriyor
 
@@ -235,6 +257,9 @@ public class AnkaNotifyJob extends JobService {
                 .setAutoCancel(true);
             if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
             nm.notify(id, b.build());
-        } catch (Throwable ignored) { }
+            Log.d(TAG, "bildirim gosterildi: " + title);
+        } catch (Throwable t) {
+            Log.e(TAG, "bildirim gosterilemedi", t);
+        }
     }
 }
