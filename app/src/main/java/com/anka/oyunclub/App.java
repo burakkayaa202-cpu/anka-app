@@ -39,8 +39,10 @@ public class App extends MultiDexApplication {
                         .putString("last", s)
                         .commit();
 
-                // Ek olarak doğrudan Download klasörüne txt olarak yazdırıyoruz
-                File logFile = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "anka_hata.txt");
+                // Ek olarak Download klasörüne txt olarak yazdır
+                File logFile = new File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "anka_hata.txt");
                 FileWriter writer = new FileWriter(logFile, false);
                 writer.write(s);
                 writer.flush();
