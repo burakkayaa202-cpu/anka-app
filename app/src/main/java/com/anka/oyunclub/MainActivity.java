@@ -856,14 +856,10 @@ public class MainActivity extends Activity {
     }
 
     private void showOffline() {
-        if (web == null) return;
-        String html = "<html><body style='margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0b1120;color:#e6faff;font-family:sans-serif;text-align:center;padding:24px;'>";
-        html += "<h1 style='color:#00e5ff;letter-spacing:2px;'>ANKA APK</h1>";
-        html += "<p style='opacity:.8;'>Bağlantı koptu!<br>Anka'ya ulaşmak için internetini kontrol et.</p>";
-        html += "<button onclick=\"location.href='" + SITE + "'\" style='margin-top:24px;padding:14px 32px;border:2px solid #00e5ff;border-radius:30px;background:transparent;color:#00e5ff;font-size:16px;font-weight:bold;'>Yeniden Bağlan</button>";
-        html += "</body></html>";
-        web.loadDataWithBaseURL(SITE, html, "text/html", "UTF-8", null);
-    }
+        private void showOffline() {
+    if (web == null) return;
+    web.loadUrl("file:///android_asset/offline.html");
+}
 
     private void leaveFullscreen() {
         if (customView == null) return;
@@ -1199,7 +1195,8 @@ public class MainActivity extends Activity {
             super.onBackPressed();
         } else if (customView != null) {
             leaveFullscreen();
-        } else if (web.canGoBack()) {
+        } else if (web.canGoBack() && !String.valueOf(web.getUrl())
+        .startsWith("file:///android_asset/offline.html")) {
             web.goBack();
         } else if (System.currentTimeMillis() - lastBack < 2000) {
             super.onBackPressed();
