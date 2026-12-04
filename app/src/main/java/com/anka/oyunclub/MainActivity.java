@@ -856,9 +856,18 @@ public class MainActivity extends Activity {
     }
 
     private void showOffline() {
-        private void showOffline() {
     if (web == null) return;
-    web.loadUrl("file:///android_asset/offline.html");
+    try {
+        InputStream in = getAssets().open("offline.html");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        web.loadDataWithBaseURL(SITE, out.toString("UTF-8"), "text/html", "UTF-8", null);
+    } catch (Exception e) {
+        Toast.makeText(this, "İnternet bağlantısı yok", Toast.LENGTH_SHORT).show();
+    }
 }
 
     private void leaveFullscreen() {
@@ -1010,7 +1019,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 Uri pu = url == null ? null : Uri.parse(url);
-                if (pu != null && isSiteHost(pu.getHost())) {
+                if (pu != null && isSiteHost(pu.getHost())
+        && !"Anka Çevrimdışı".equals(v.getTitle())) {
                     String js = loadFx();
                     if (!js.isEmpty()) v.evaluateJavascript(js, null);
                 }
@@ -1195,8 +1205,8 @@ public class MainActivity extends Activity {
             super.onBackPressed();
         } else if (customView != null) {
             leaveFullscreen();
-        } else if (web.canGoBack() && !String.valueOf(web.getUrl())
-        .startsWith("file:///android_asset/offline.html")) {
+        } else if (web.canGoBack() && !"Anka Çevrimdışı".equals(web.getTitle())) {
+        
             web.goBack();
         } else if (System.currentTimeMillis() - lastBack < 2000) {
             super.onBackPressed();
