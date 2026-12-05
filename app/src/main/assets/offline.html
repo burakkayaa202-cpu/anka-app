@@ -7,34 +7,35 @@
 </head>
 <body style="margin:0;padding:8px;background:#020617">
 <style>
-.of{position:sticky;top:8px;z-index:50;max-width:440px;margin:0 auto 10px;padding:2px;border-radius:18px;overflow:hidden;font-family:sans-serif;box-shadow:0 0 22px rgba(0,240,255,.35)}
+.of{position:relative;top:8px;z-index:50;max-width:440px;margin:0 auto 10px;padding:2px;border-radius:20px;overflow:hidden;font-family:sans-serif;box-shadow:0 0 22px rgba(0,240,255,.35)}
 .of:before{content:"";position:absolute;inset:-150%;background:conic-gradient(#00f0ff,#a855f7,#ff4500,#00f0ff);animation:ofd 3s linear infinite}
-.of-in{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#0b1120;text-align:left}
-.of-ic{font-size:30px;animation:ofu 1.6s ease-in-out infinite}
-.of b{display:block;color:#00f0ff;font-size:14px;letter-spacing:2px;text-shadow:0 0 10px #00f0ff}
+.of-in{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:#0b1120}
+.of-ic{width:54px;height:54px;filter:drop-shadow(0 0 8px #ff6a00);animation:ofu 1.6s ease-in-out infinite}
+.of-tx{flex:1}
+.of b{display:block;color:#00f0ff;font-size:15px;letter-spacing:2px;text-shadow:0 0 10px currentColor}
 .of span{color:#cbd5e1;font-size:12px}
-.of i{width:10px;height:10px;margin-left:auto;flex:none;border-radius:50%;background:#ff3b3b;box-shadow:0 0 10px #ff3b3b;animation:ofp 1s infinite alternate}
+.of i{width:10px;height:10px;border-radius:50%;background:#ff3b3b;box-shadow:0 0 10px #ff3b3b;animation:ofp 1s infinite alternate}
+#don{width:100%;padding:12px;border:0;border-radius:14px;background:#1e293b;color:#00f0ff;font-weight:bold;font-size:14px}
+.of.on{box-shadow:0 0 28px rgba(34,197,94,.7)}
+.of.on:before{background:conic-gradient(#22c55e,#bbf7d0,#16a34a,#22c55e)}
+.of.on b{color:#4ade80}
+.of.on i{background:#22c55e;box-shadow:0 0 10px #22c55e}
+.of.on #don{background:linear-gradient(90deg,#22c55e,#00f0ff);color:#020617;animation:ofb .8s infinite alternate}
 @keyframes ofd{to{transform:rotate(360deg)}}
 @keyframes ofu{50%{transform:translateY(-5px)}}
 @keyframes ofp{to{opacity:.25}}
-  .of-ic{width:58px;height:58px;flex:none;filter:drop-shadow(0 0 8px #ff6a00)}
-.of-ic svg{width:100%;height:100%;display:block}
+@keyframes ofb{to{transform:scale(.96)}}
 </style>
-<div class="of"><div class="of-in">
-  <div class="of-ic">
-<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-<defs>
-<linearGradient id="fire-gradient" x1="0%" y1="100%" x2="100%" y2="0%">
-<stop offset="0%" stop-color="#ff3b00"/>
-<stop offset="50%" stop-color="#ff8c00"/>
-<stop offset="100%" stop-color="#ffd700"/>
-</linearGradient>
-</defs>
-<path fill="url(#fire-gradient)" d="M50 10C45 20 48 25 50 30C52 25 55 20 50 10Z M50 32C35 20 10 25 5 45C15 40 25 42 35 50C20 50 10 60 15 70C25 62 38 60 45 65L42 85L50 78L58 85L55 65C62 60 75 62 85 70C90 60 80 50 65 50C75 42 85 40 95 45C90 25 65 20 50 32Z"/>
+<div class="of" id="of"><div class="of-in">
+<svg class="of-ic" viewBox="0 0 100 100">
+<defs><linearGradient id="fg" x1="0" y1="1" x2="1" y2="0">
+<stop offset="0" stop-color="#ff3b00"/><stop offset="1" stop-color="#ffd700"/>
+</linearGradient></defs>
+<path fill="url(#fg)" d="M50 10C45 20 48 25 50 30C52 25 55 20 50 10Z M50 32C35 20 10 25 5 45C15 40 25 42 35 50C20 50 10 60 15 70C25 62 38 60 45 65L42 85L50 78L58 85L55 65C62 60 75 62 85 70C90 60 80 50 65 50C75 42 85 40 95 45C90 25 65 20 50 32Z"/>
 </svg>
-  </div>
-<div><b>BAĞLANTI KOPTU</b><span>Anka küllerinden dönene kadar oyna!</span></div>
+<div class="of-tx"><b id="ofB">BAĞLANTI KOPTU</b><span id="ofS">Anka küllerinden dönene kadar oyna!</span></div>
 <i></i>
+<button id="don">🔄 YENİDEN DENE</button>
 </div></div>
 <!--ANKA ARCADE v13 (anlık tema, akıcı 2048, çalışan efektler, düşük donanım dostu)-->
 <style>
@@ -1476,15 +1477,27 @@ applyCfg();applyTheme();load(cfg.mem?Math.min(5,Math.max(1,parseInt(store.get('a
 })();
 //]]>
 </script>
-<button id="don" style="display:block;margin:12px auto;padding:12px 28px;border:2px solid #00f0ff;border-radius:30px;background:transparent;color:#00f0ff;font-weight:bold">Yeniden Bağlan</button>
 <script>
-var SITE="https://ankaoyunclub.blogspot.com",don=document.getElementById("don");
-don.onclick=function(){location.replace(SITE)};
-setInterval(function(){
+(function(){
+var SITE="https://ankaoyunclub.blogspot.com";
+function $(i){return document.getElementById(i)}
+function durum(v){
+  $("of").classList.toggle("on",v);
+  $("ofB").textContent=v?"İNTERNET GELDİ!":"BAĞLANTI KOPTU";
+  $("ofS").textContent=v?"Anka küllerinden doğdu 🔥":"Anka küllerinden dönene kadar oyna!";
+  $("don").textContent=v?"🚀 SİTEYE BAĞLAN":"🔄 YENİDEN DENE";
+}
+function bak(git){
   fetch(SITE+"/favicon.ico?t="+Date.now(),{mode:"no-cors",cache:"no-store"})
-  .then(function(){don.textContent="İnternet geldi! Siteye dön"})
-  .catch(function(){don.textContent="Yeniden Bağlan"});
-},5000);
+  .then(function(){durum(true);if(git)location.replace(SITE)})
+  .catch(function(){durum(false);if(git)$("ofS").textContent="Hâlâ internet yok!"});
+}
+$("don").onclick=function(){
+  if($("of").classList.contains("on"))location.replace(SITE);else bak(true);
+};
+setInterval(function(){bak(false)},3000);
+bak(false);
+})();
 </script>
 </body>
 </html>
