@@ -277,3 +277,36 @@
   setTimeout(syncUser, 2000);
   setInterval(syncUser, 10000);
 })();
+;(function(){
+  if(window.__ankaXpSync) return;
+  window.__ankaXpSync = true;
+  var busy = false;
+  function gonder(){
+    var u = localStorage.getItem('anka_user');
+    if(busy || !u || localStorage.getItem('anka_isLogged') !== 'true') return;
+    var k = 'anka_xp_pending_' + u;
+    var bekleyen = parseInt(localStorage.getItem(k), 10) || 0;
+    if(!bekleyen || typeof db === 'undefined' || !db) return;
+    busy = true;
+    var ref = db.ref('users/' + u);
+    Promise.all([ref.child('xp').once('value'), ref.child('prestige').once('value')])
+    .then(function(r){
+      var xp = (parseInt(r[0].val(), 10) || 0) + bekleyen;
+      var pr = (parseInt(r[1].val(), 10) || 0) + Math.floor(xp / 1000);
+      xp = xp % 1000;
+      return ref.update({xp: xp, prestige: pr}).then(function(){
+        var kalan = (parseInt(localStorage.getItem(k), 10) || 0) - bekleyen;
+        if(kalan > 0) localStorage.setItem(k, kalan);
+        else localStorage.removeItem(k);
+        localStorage.setItem('anka_xp', xp);
+        localStorage.setItem('anka_prestige', pr);
+        if(typeof applyUserData === 'function') applyUserData();
+        if(typeof loadLeaderboard === 'function') loadLeaderboard();
+      });
+    })
+    .catch(function(){})
+    .then(function(){ busy = false; });
+  }
+  setTimeout(gonder, 2000);
+  setInterval(gonder, 10000);
+})();
