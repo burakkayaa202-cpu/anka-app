@@ -25,6 +25,12 @@
 @keyframes ofu{50%{transform:translateY(-5px)}}
 @keyframes ofp{to{opacity:.25}}
 @keyframes ofb{to{transform:scale(.96)}}
+  #don{display:flex;align-items:center;justify-content:center;gap:10px;letter-spacing:1.5px}
+.oi{width:20px;height:20px;flex:none;vertical-align:-4px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 4px currentColor)}
+.oi.don{animation:ofd 1.4s linear infinite}
+.oi.uc{animation:ofk .6s ease-in-out infinite alternate}
+.oi.al{color:#ff8c00;width:16px;height:16px;animation:ofp .5s infinite alternate}
+@keyframes ofk{to{transform:translate(3px,-3px)}}
 </style>
 <div class="of" id="of"><div class="of-in">
 <svg class="of-ic" viewBox="0 0 100 100">
@@ -760,6 +766,12 @@ function submitXp(xp){
  let total=(parseInt(store.get('anka_xp','0'))||0)+xp,pr=parseInt(store.get('anka_prestige','0'))||0,up=false;
  while(total>=1000){total-=1000;pr++;up=true}
  store.set('anka_xp',total);store.set('anka_prestige',pr);
+   if(typeof db==='undefined'&&u){
+  const k='anka_xp_pending_'+u;
+  store.set(k,(parseInt(store.get(k,'0'))||0)+xp);
+  AudioFX.win();
+  return ic('save')+' XP saklandı, internet gelince hesabına eklenecek.';
+ }
  if(typeof db!=='undefined'&&db&&u){
   db.ref('users/'+u).update({xp:total,prestige:pr}).then(()=>{
    if(typeof applyUserData==='function')applyUserData();
@@ -1479,21 +1491,28 @@ applyCfg();applyTheme();load(cfg.mem?Math.min(5,Math.max(1,parseInt(store.get('a
 </script>
 <script>
 (function(){
-var SITE="https://ankaoyunclub.blogspot.com";
+var SITE="https://ankaoyunclub.blogspot.com",son=null;
 function $(i){return document.getElementById(i)}
+function ik(c,d){return '<svg class="oi '+c+'" viewBox="0 0 24 24"><path d="'+d+'"/></svg>'}
+var YENILE=ik("don","M20 12a8 8 0 1 1-2.3-5.7M20 3v5h-5");
+var ROKET=ik("uc","M14 4c3-2 6-1 6-1s1 3-1 6l-6 7-5-5zM8 11H4l4-5h5M13 16v4l5-4v-5M6 15c-2 1-3 6-3 6s5-1 6-3");
+var ALEV=ik("al","M12 22c4 0 7-3 7-7 0-5-5-7-6-13-1 4-3 5-4 8-1-1-2-2-2-3-1 2-2 4-2 8 0 4 3 7 7 7z");
 function durum(v){
+  if(v===son)return;
+  son=v;
   $("of").classList.toggle("on",v);
   $("ofB").textContent=v?"İNTERNET GELDİ!":"BAĞLANTI KOPTU";
-  $("ofS").textContent=v?"Anka küllerinden doğdu 🔥":"Anka küllerinden dönene kadar oyna!";
-  $("don").textContent=v?"🚀 SİTEYE BAĞLAN":"🔄 YENİDEN DENE";
+  $("ofS").innerHTML=v?"Anka küllerinden doğdu "+ALEV:"Anka küllerinden dönene kadar oyna!";
+  $("don").innerHTML=v?ROKET+"SİTEYE BAĞLAN":YENILE+"YENİDEN DENE";
 }
 function bak(git){
   fetch(SITE+"/favicon.ico?t="+Date.now(),{mode:"no-cors",cache:"no-store"})
   .then(function(){durum(true);if(git)location.replace(SITE)})
   .catch(function(){durum(false);if(git)$("ofS").textContent="Hâlâ internet yok!"});
 }
+durum(false);
 $("don").onclick=function(){
-  if($("of").classList.contains("on"))location.replace(SITE);else bak(true);
+  if(son)location.replace(SITE);else bak(true);
 };
 setInterval(function(){bak(false)},3000);
 bak(false);
