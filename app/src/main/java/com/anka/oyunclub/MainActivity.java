@@ -854,9 +854,41 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
         AnkaAlarmReceiver.schedule(this);
     }
+private boolean skipLoader = false;
 
+private boolean hasNetwork() {
+    if (Build.VERSION.SDK_INT < 23) return true;
+    android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+        getSystemService(CONNECTIVITY_SERVICE);
+    return cm == null || cm.getActiveNetwork() != null;
+}
+
+private void watchNetwork() {
+    if (Build.VERSION.SDK_INT < 24) return;
+    android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+        getSystemService(CONNECTIVITY_SERVICE);
+    if (cm == null) return;
+    cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onLost(android.net.Network n) {
+            runOnUiThread(() -> {
+                if (web == null) return;
+                web.postDelayed(() -> {
+                    if (!dead() && web != null && !hasNetwork()
+                            && !"Anka Çevrimdışı".equals(web.getTitle())) {
+                        leaveFullscreen();
+                        showOffline();
+                    }
+                }, 2000);
+            });
+        }
+    });
+}
+    
     private void showOffline() {
     if (web == null) return;
+        skipLoader = true;
+    hideLoader();
     try {
         InputStream in = getAssets().open("offline.html");
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -1007,13 +1039,15 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView v, String url, Bitmap favicon) {
                 super.onPageStarted(v, url, favicon);
-                scheduleLoader();
+                if (skipLoader) { skipLoader = false; hideLoader(); }
+else scheduleLoader();
             }
 
             // Sayfa görünür olur olmaz splash kalksın
             @Override
             public void onPageCommitVisible(WebView v, String url) {
                 hideSplash();
+                if ("Anka Çevrimdışı".equals(v.getTitle())) hideLoader();
             }
 
             @Override
@@ -1026,7 +1060,7 @@ public class MainActivity extends Activity {
                 }
                 hideLoader();
                 hideSplash();
-                checkUpdate();
+                if (hasNetwork() && !"Anka Çevrimdışı".equals(v.getTitle())) checkUpdate();
             }
 
             @Override
@@ -1139,7 +1173,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        web.loadUrl(SITE);
+        if (hasNetwork()) web.loadUrl(SITE);
+else showOffline();
+watchNetwork();
         web.postDelayed(this::hideSplash, 6000);
 
         // Ağır olmayan işler sayfa yüklenmeye başladıktan sonra yapılır
