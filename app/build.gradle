@@ -10,8 +10,8 @@ android {
         applicationId "com.anka.oyunclub"
         minSdk 21
         targetSdk 34
-        versionCode 5
-        versionName "1.3.3"
+        versionCode 6
+        versionName "1.3.4"
         
         // 🚀 İŞTE EKSİK OLAN KRİTİK SATIR: Multi-dex desteğini açıyoruz!
         multiDexEnabled true
