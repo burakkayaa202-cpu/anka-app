@@ -116,6 +116,48 @@ public class MainActivity extends Activity {
 
     static volatile boolean foreground = false;
     private boolean notifAsked = false;
+    private String pendingGoogleToken = null;
+    private String pendingGoogleMode = "login";
+
+    private void handleAuthIntent(Intent intent, boolean fromCreate) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data == null || !"ankaapp".equals(data.getScheme()) || !"auth".equals(data.getHost())) return;
+        String frag = data.getFragment();
+        if (frag == null || frag.isEmpty()) return;
+
+        String token = null;
+        String mode = "login";
+        for (String pair : frag.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) continue;
+            String k = Uri.decode(pair.substring(0, eq));
+            String v = Uri.decode(pair.substring(eq + 1));
+            if ("access_token".equals(k)) token = v;
+            else if ("state".equals(k) && "anka_apk_link".equals(v)) mode = "link";
+        }
+        if (token == null || token.isEmpty()) return;
+
+        if (!fromCreate && web != null && !pageLoading) {
+            final String fToken = token;
+            final String fMode = mode;
+            web.post(() -> web.evaluateJavascript(
+                "if(window.__ankaFinishGoogleAuth)window.__ankaFinishGoogleAuth("
+                    + JSONObject.quote(fToken) + "," + JSONObject.quote(fMode) + ");",
+                null));
+        } else {
+            pendingGoogleToken = token;
+            pendingGoogleMode = mode;
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAuthIntent(intent, false);
+    }
+
     private boolean receiverRegistered = false;
 
     private interface Done { void run(boolean ok, String text); }
@@ -587,6 +629,27 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void startGoogleAuth(String mode) {
+            final String m = "link".equals(mode) ? "link" : "login";
+            runOnUiThread(() -> {
+                try {
+                    String authUrl = "https://accounts.google.com/o/oauth2/v2/auth"
+                        + "?client_id=964381950140-0hrqklqlhlbvb72mesple09dc0rogqm5.apps.googleusercontent.com"
+                        + "&redirect_uri=" + Uri.encode("https://ankaoyunclub.blogspot.com/")
+                        + "&response_type=token"
+                        + "&scope=" + Uri.encode("openid email profile")
+                        + "&prompt=select_account"
+                        + "&state=" + Uri.encode("anka_apk_" + m);
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Tarayıcı açılamadı", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void saveBase64(String b64, String mime, String name) {
             try {
                 final byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
@@ -854,53 +917,54 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
         AnkaAlarmReceiver.schedule(this);
     }
-private boolean skipLoader = false;
 
-private boolean hasNetwork() {
-    if (Build.VERSION.SDK_INT < 23) return true;
-    android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
-        getSystemService(CONNECTIVITY_SERVICE);
-    return cm == null || cm.getActiveNetwork() != null;
-}
+    private boolean skipLoader = false;
 
-private void watchNetwork() {
-    if (Build.VERSION.SDK_INT < 24) return;
-    android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
-        getSystemService(CONNECTIVITY_SERVICE);
-    if (cm == null) return;
-    cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
-        @Override
-        public void onLost(android.net.Network n) {
-            runOnUiThread(() -> {
-                if (web == null) return;
-                web.postDelayed(() -> {
-                    if (!dead() && web != null && !hasNetwork()
-                            && !"Anka Çevrimdışı".equals(web.getTitle())) {
-                        leaveFullscreen();
-                        showOffline();
-                    }
-                }, 2000);
-            });
-        }
-    });
-}
-    
-    private void showOffline() {
-    if (web == null) return;
-        skipLoader = true;
-    hideLoader();
-    try {
-        InputStream in = getAssets().open("offline.html");
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        in.close();
-        web.loadDataWithBaseURL(SITE, out.toString("UTF-8"), "text/html", "UTF-8", null);
-    } catch (Exception e) {
-        Toast.makeText(this, "İnternet bağlantısı yok", Toast.LENGTH_SHORT).show();
+    private boolean hasNetwork() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+            getSystemService(CONNECTIVITY_SERVICE);
+        return cm == null || cm.getActiveNetwork() != null;
     }
-}
+
+    private void watchNetwork() {
+        if (Build.VERSION.SDK_INT < 24) return;
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+            getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) return;
+        cm.registerDefaultNetworkCallback(new android.net.ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onLost(android.net.Network n) {
+                runOnUiThread(() -> {
+                    if (web == null) return;
+                    web.postDelayed(() -> {
+                        if (!dead() && web != null && !hasNetwork()
+                                && !"Anka Çevrimdışı".equals(web.getTitle())) {
+                            leaveFullscreen();
+                            showOffline();
+                        }
+                    }, 2000);
+                });
+            }
+        });
+    }
+
+    private void showOffline() {
+        if (web == null) return;
+        skipLoader = true;
+        hideLoader();
+        try {
+            InputStream in = getAssets().open("offline.html");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            web.loadDataWithBaseURL(SITE, out.toString("UTF-8"), "text/html", "UTF-8", null);
+        } catch (Exception e) {
+            Toast.makeText(this, "İnternet bağlantısı yok", Toast.LENGTH_SHORT).show();
+        }
+    }
 
     private void leaveFullscreen() {
         if (customView == null) return;
@@ -1040,7 +1104,7 @@ private void watchNetwork() {
             public void onPageStarted(WebView v, String url, Bitmap favicon) {
                 super.onPageStarted(v, url, favicon);
                 if (skipLoader) { skipLoader = false; hideLoader(); }
-else scheduleLoader();
+                else scheduleLoader();
             }
 
             // Sayfa görünür olur olmaz splash kalksın
@@ -1054,9 +1118,18 @@ else scheduleLoader();
             public void onPageFinished(WebView v, String url) {
                 Uri pu = url == null ? null : Uri.parse(url);
                 if (pu != null && isSiteHost(pu.getHost())
-        && !"Anka Çevrimdışı".equals(v.getTitle())) {
+                    && !"Anka Çevrimdışı".equals(v.getTitle())) {
                     String js = loadFx();
                     if (!js.isEmpty()) v.evaluateJavascript(js, null);
+                    if (pendingGoogleToken != null) {
+                        final String fToken = pendingGoogleToken;
+                        final String fMode = pendingGoogleMode;
+                        pendingGoogleToken = null;
+                        v.evaluateJavascript(
+                            "if(window.__ankaFinishGoogleAuth)window.__ankaFinishGoogleAuth("
+                                + JSONObject.quote(fToken) + "," + JSONObject.quote(fMode) + ");",
+                            null);
+                    }
                 }
                 hideLoader();
                 hideSplash();
@@ -1174,8 +1247,10 @@ else scheduleLoader();
         });
 
         if (hasNetwork()) web.loadUrl(SITE);
-else showOffline();
-watchNetwork();
+        else showOffline();
+        handleAuthIntent(getIntent(), true);
+
+        watchNetwork();
         web.postDelayed(this::hideSplash, 6000);
 
         // Ağır olmayan işler sayfa yüklenmeye başladıktan sonra yapılır
@@ -1242,7 +1317,6 @@ watchNetwork();
         } else if (customView != null) {
             leaveFullscreen();
         } else if (web.canGoBack() && !"Anka Çevrimdışı".equals(web.getTitle())) {
-        
             web.goBack();
         } else if (System.currentTimeMillis() - lastBack < 2000) {
             super.onBackPressed();
