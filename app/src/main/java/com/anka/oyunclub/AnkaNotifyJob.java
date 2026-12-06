@@ -42,7 +42,6 @@ public class AnkaNotifyJob extends JobService {
     @Override
     public boolean onStartJob(final JobParameters params) {
         Log.d(TAG, "onStartJob id=" + params.getJobId());
-        AnkaAlarmReceiver.schedule(this); // bir sonraki alarmı kur
         if (!running.compareAndSet(false, true)) {
             Log.d(TAG, "zaten calisiyor, atlandi");
             return false;
