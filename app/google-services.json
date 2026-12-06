@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "964381950140",
+    "firebase_url": "https://anka-apk-default-rtdb.firebaseio.com",
+    "project_id": "anka-apk",
+    "storage_bucket": "anka-apk.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:964381950140:android:544a4e9b847e2d63ce50b9",
+        "android_client_info": {
+          "package_name": "com.anka.oyunclub"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "964381950140-0hrqklqlhlbvb72mesple09dc0rogqm5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDT-2-7WSwTew3kEY7MXzyu7otMk6fG7EQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "964381950140-0hrqklqlhlbvb72mesple09dc0rogqm5.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
