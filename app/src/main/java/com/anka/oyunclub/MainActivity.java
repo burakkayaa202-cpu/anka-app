@@ -621,10 +621,12 @@ public class MainActivity extends Activity {
             }
             if (!u.isEmpty()) runOnUiThread(() -> {
                 askNotifPermission();
-                askBatteryExemption();
-                // Kullanıcı yeni belirlendiyse hemen bir kontrol çalıştır:
-                // böylece "son bildirim" başlangıç noktası beklemeden kaydedilir
-                if (changed) kickNotifyJob();
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                    .addOnSuccessListener(token -> {
+                        getSharedPreferences("anka", MODE_PRIVATE)
+                            .edit().putString("fcm_token", token).apply();
+                        AnkaFirebaseService.saveTokenToFirebase(u, token);
+                    });
             });
         }
 
@@ -868,6 +870,17 @@ public class MainActivity extends Activity {
     }
 
     private void askNotifPermission() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                android.app.NotificationManager nm =
+                    (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.createNotificationChannel(new android.app.NotificationChannel(
+                        "anka_bildirim", "Anka Bildirimleri",
+                        android.app.NotificationManager.IMPORTANCE_HIGH));
+                }
+            } catch (Throwable ignored) { }
+        }
         if (notifAsked) return;
         notifAsked = true;
         if (Build.VERSION.SDK_INT >= 33
@@ -875,33 +888,6 @@ public class MainActivity extends Activity {
                != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 3);
         }
-    }
-
-    // Pil optimizasyonundan muafiyet iste (arka planda bildirim için), yalnızca bir kez sorar
-    private void askBatteryExemption() {
-        try {
-            if (Build.VERSION.SDK_INT < 23) return;
-            SharedPreferences sp = getSharedPreferences("anka", MODE_PRIVATE);
-            if (sp.getBoolean("battery_asked", false)) return;
-            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                sp.edit().putBoolean("battery_asked", true).apply();
-                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:" + getPackageName())));
-            }
-        } catch (Throwable ignored) { }
-    }
-
-    // Bildirim kontrolünü hemen (birkaç saniye içinde) bir kez çalıştırır
-    private void kickNotifyJob() {
-        try {
-            JobScheduler js = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
-            if (js == null) return;
-            js.schedule(new JobInfo.Builder(1004, new ComponentName(this, AnkaNotifyJob.class))
-                .setOverrideDeadline(3000)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .build());
-        } catch (Throwable ignored) { }
     }
 
     private void scheduleNotifyJob() {
@@ -915,7 +901,6 @@ public class MainActivity extends Activity {
                     .build());
             }
         } catch (Throwable ignored) { }
-        AnkaAlarmReceiver.schedule(this);
     }
 
     private boolean skipLoader = false;
