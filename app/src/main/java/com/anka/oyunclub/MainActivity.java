@@ -151,16 +151,29 @@ public class MainActivity extends Activity {
         if ("chat".equalsIgnoreCase(type) && sender != null && !sender.trim().isEmpty()) {
             String safeSender = sender.trim();
             String encoded = Uri.encode(safeSender);
-            String js = "(function(){var u=" + JSONObject.quote(safeSender) + ";"
-                + "if(window.__ankaOpenChat){window.__ankaOpenChat(u);return;}"
-                + "if(window.openChatWith){window.openChatWith(u);return;}"
-                + "if(window.openFriendChat){window.openFriendChat(u);return;}"
-                + "if(window.openChat){window.openChat(u);return;}"
-                + "var btns=document.querySelectorAll('[data-user],[data-username],[data-friend],[data-chat-user]');"
-                + "for(var i=0;i<btns.length;i++){"
-                + "var val=(btns[i].getAttribute('data-user')||btns[i].getAttribute('data-username')||btns[i].getAttribute('data-friend')||btns[i].getAttribute('data-chat-user')||'').trim();"
-                + "if(val.toLowerCase()===u.toLowerCase()){btns[i].click();return;}}"
-                + "location.hash='chat='+" + JSONObject.quote(encoded) + ";"
+            // Bildirimle gelen kullanıcıyı SPA/Firebase arkadaş listesi yüklendikten
+            // sonra aç. Site fonksiyonları ilk anda hazır olsa bile sohbet listesi
+            // henüz render edilmemiş olabiliyor.
+            String js = "(function(){"
+                + "var wanted=" + JSONObject.quote(safeSender) + ",encoded=" + JSONObject.quote(encoded) + ";"
+                + "window.__ankaNotifChatTarget=wanted;"
+                + "function norm(s){return (s||'').toString().trim().replace(/^@/,'').toLocaleLowerCase();}"
+                + "function openChat(){"
+                + "var u=window.__ankaNotifChatTarget;if(!u)return false;"
+                + "try{if(window.__ankaOpenChat){window.__ankaOpenChat(u);return true;}}catch(e){}"
+                + "try{if(window.openChatWith){window.openChatWith(u);return true;}}catch(e){}"
+                + "try{if(window.openFriendChat){window.openFriendChat(u);return true;}}catch(e){}"
+                + "try{if(window.openChat){window.openChat(u);return true;}}catch(e){}"
+                + "var nodes=document.querySelectorAll('[data-user],[data-username],[data-friend],[data-chat-user],[data-uid],[data-friend-username],button,a,[role=button],.friend,.friend-item,.user-item');"
+                + "for(var i=0;i<nodes.length;i++){var n=nodes[i];"
+                + "var val=n.getAttribute('data-user')||n.getAttribute('data-username')||n.getAttribute('data-friend')||n.getAttribute('data-chat-user')||n.getAttribute('data-friend-username')||n.getAttribute('data-uid')||n.getAttribute('aria-label')||n.textContent||'';"
+                + "if(norm(val)===norm(u)){n.click();return true;}}return false;}"
+                + "function revealFriends(){var els=document.querySelectorAll('button,a,[role=button],nav li, .menu-item');"
+                + "for(var i=0;i<els.length;i++){var t=norm(els[i].innerText||els[i].textContent);"
+                + "if(t==='arkadaşlar'||t==='arkadaslar'||t==='friends'){els[i].click();break;}}}"
+                + "revealFriends();var tries=0;function retry(){tries++;if(openChat()){window.__ankaNotifChatTarget=null;return;}"
+                + "if(tries<30){if(tries===5||tries===12||tries===20)revealFriends();setTimeout(retry,400);}"
+                + "else{location.hash='chat='+encoded;}}setTimeout(retry,250);"
                 + "})();";
 
             if (!fromCreate && web != null) {
@@ -170,8 +183,7 @@ public class MainActivity extends Activity {
                 pendingNotifSender = safeSender;
                 pendingNotifStreamId = streamId;
                 pendingNotifUrl = url;
-            }
-        } else if ("stream".equalsIgnoreCase(type)) {
+            }        } else if ("stream".equalsIgnoreCase(type)) {
             String targetUrl = (url != null && !url.isEmpty())
                 ? url
                 : (streamId != null && !streamId.isEmpty()
