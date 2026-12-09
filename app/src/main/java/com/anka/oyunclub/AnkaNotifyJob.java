@@ -12,6 +12,8 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.RemoteInput;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class AnkaNotifyJob extends JobService {
     static final boolean DEBUG = false;
     private static final String TAG = "ANKA";
+    public static final String EXTRA_URL = "notif_url";
 
     private static final String DB = "https://anka-apk-default-rtdb.firebaseio.com";
     private static final String CHANNEL = "anka_bildirim";
@@ -106,22 +109,35 @@ public class AnkaNotifyJob extends JobService {
     private void checkPost() throws Exception {
         String s = read(FEED, null);
         if (s == null) return;
-        JSONArray entries = new JSONObject(s).getJSONObject("feed").optJSONArray("entry");
+        JSONObject feed = new JSONObject(s).getJSONObject("feed");
+        JSONArray entries = feed.optJSONArray("entry");
         if (entries == null || entries.length() == 0) return;
         JSONObject e = entries.getJSONObject(0);
         String id = e.getJSONObject("id").getString("$t");
         String title = e.getJSONObject("title").optString("$t", "Yeni yayın");
 
+        String postUrl = "";
+        JSONArray links = e.optJSONArray("link");
+        if (links != null) {
+            for (int i = 0; i < links.length(); i++) {
+                JSONObject l = links.getJSONObject(i);
+                if ("alternate".equals(l.optString("rel", ""))) {
+                    postUrl = l.optString("href", "");
+                    break;
+                }
+            }
+        }
+
         SharedPreferences sp = getSharedPreferences("anka", MODE_PRIVATE);
         String last = sp.getString("last_post", "");
-        if (last.isEmpty()) { // ilk çalışma: bildirim atma, sadece kaydet
+        if (last.isEmpty()) {
             sp.edit().putString("last_post", id).apply();
             return;
         }
         if (!last.equals(id)) {
             sp.edit().putString("last_post", id).apply();
             if (!MainActivity.foreground) {
-                show(this, 5555, "📰 Yeni yayın", title);
+                showTarget(this, 5555, "📰 Yeni yayın", title, "stream", null, null, postUrl, false);
             }
         }
     }
@@ -200,37 +216,81 @@ public class AnkaNotifyJob extends JobService {
         if (keys.isEmpty()) return;
         Collections.sort(keys);
         sp.edit().putString(prefKey, keys.get(keys.size() - 1)).apply();
-        Log.d(TAG, "yeni bildirim sayisi=" + keys.size() + " foreground=" + MainActivity.foreground);
 
-        if (MainActivity.foreground) return; // uygulama açıkken site kendisi gösteriyor
+        if (MainActivity.foreground) return;
 
-        if (keys.size() > 5) {
-            show(this, 1, "🔔 Anka", keys.size() + " yeni bildirimin var");
-            return;
-        }
+        long lastSeenTs = sp.getLong("last_seen_ts", 0L);
+
+        List<String> unreadKeys = new ArrayList<>();
         for (String k : keys) {
             JSONObject o = res.optJSONObject(k);
             if (o == null) continue;
-            String type = o.optString("type", "");
+            long ts = o.optLong("ts", o.optLong("timestamp", 0L));
+            if (ts > 0 && lastSeenTs > 0 && ts <= lastSeenTs) {
+                continue; // Zaten uygulamadayken görülmüş mesaj/bildirim
+            }
+            unreadKeys.add(k);
+        }
+
+        if (unreadKeys.isEmpty()) return;
+
+        if (unreadKeys.size() > 5) {
+            show(this, 1, "🔔 Anka", unreadKeys.size() + " yeni bildirimin var");
+            return;
+        }
+        for (String k : unreadKeys) {
+            JSONObject o = res.optJSONObject(k);
+            if (o == null) continue;
+            String rawType = o.optString("type", "");
             String from = o.optString("from", "Biri");
             String text = o.optString("text", "");
-            String title, body;
-            if (type.equals("msg")) {
-                title = "💬 " + from; body = text;
-            } else if (type.equals("friend")) {
-                title = "👥 Arkadaşlık isteği"; body = from + " sana arkadaşlık isteği gönderdi";
-            } else if (type.equals("accepted")) {
-                title = "✅ Arkadaş oldunuz"; body = from + " isteğini kabul etti";
-            } else if (type.equals("reply")) {
-                title = "↩️ " + from; body = "Yorumunu yanıtladı: " + text;
+            String streamId = o.optString("stream_id", o.optString("streamId", ""));
+            String url = o.optString("url", "");
+
+            String title, body, navType = "general";
+            boolean canReply = false;
+
+            if ("msg".equals(rawType) || "chat".equals(rawType)) {
+                title = "💬 " + from;
+                body = text;
+                navType = "chat";
+                canReply = !"Biri".equals(from) && !from.trim().isEmpty();
+            } else if ("stream".equals(rawType) || "live".equals(rawType)) {
+                title = "🔴 " + from;
+                body = text.isEmpty() ? "Canlı yayına başladı" : text;
+                navType = "stream";
+            } else if ("friend".equals(rawType)) {
+                title = "👥 Arkadaşlık isteği";
+                body = from + " sana arkadaşlık isteği gönderdi";
+            } else if ("accepted".equals(rawType)) {
+                title = "✅ Arkadaş oldunuz";
+                body = from + " isteğini kabul etti";
+            } else if ("reply".equals(rawType)) {
+                title = "↩️ " + from;
+                body = "Yorumunu yanıtladı: " + text;
             } else {
-                title = "🔔 Anka"; body = text;
+                title = "🔔 Anka";
+                body = text;
             }
-            show(this, k.hashCode(), title, body);
+            showTarget(this, k.hashCode(), title, body, navType, from, streamId, url, canReply);
         }
     }
 
     static void show(Context ctx, int id, String title, String text) {
+        showTarget(ctx, id, title, text, "general", null, null, null, false);
+    }
+
+    static void showTarget(
+            Context ctx,
+            int id,
+            String title,
+            String text,
+            String navType,
+            String sender,
+            String streamId,
+            String url,
+            boolean canReply
+    ) {
         try {
             NotificationManager nm =
                 (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -242,19 +302,58 @@ public class AnkaNotifyJob extends JobService {
             Intent open = new Intent(ctx, MainActivity.class);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (navType != null) open.putExtra(AnkaFirebaseService.EXTRA_TYPE, navType);
+            if (sender != null) open.putExtra(AnkaFirebaseService.EXTRA_SENDER, sender);
+            if (streamId != null) open.putExtra(AnkaFirebaseService.EXTRA_STREAM_ID, streamId);
+            if (url != null && !url.isEmpty()) open.putExtra(EXTRA_URL, url);
+
             int flags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-            PendingIntent pi = PendingIntent.getActivity(ctx, 0, open, flags);
+            PendingIntent pi = PendingIntent.getActivity(ctx, id, open, flags);
 
-            Notification.Builder b = Build.VERSION.SDK_INT >= 26
-                ? new Notification.Builder(ctx, CHANNEL) : new Notification.Builder(ctx);
-            b.setSmallIcon(R.drawable.ic_stat_anka)
+            NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_anka)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(pi)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true);
-            if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+
+            if (canReply && sender != null && !sender.isEmpty()) {
+                RemoteInput remoteInput = new RemoteInput.Builder(AnkaFirebaseService.KEY_REPLY_TEXT)
+                    .setLabel(sender + " kişisine yanıt yaz...")
+                    .build();
+
+                Intent replyIntent = new Intent(ctx, NotificationReplyReceiver.class);
+                replyIntent.putExtra(AnkaFirebaseService.EXTRA_NOTIF_ID, id);
+                replyIntent.putExtra(AnkaFirebaseService.EXTRA_SENDER, sender);
+                replyIntent.putExtra(AnkaFirebaseService.EXTRA_TYPE, "chat");
+
+                int replyFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    replyFlags |= PendingIntent.FLAG_MUTABLE;
+                }
+
+                PendingIntent replyPi = PendingIntent.getBroadcast(
+                    ctx,
+                    id + 2000,
+                    replyIntent,
+                    replyFlags
+                );
+
+                NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_menu_send,
+                    "Yanıtla",
+                    replyPi
+                )
+                    .addRemoteInput(remoteInput)
+                    .setAllowGeneratedReplies(true)
+                    .build();
+
+                b.addAction(replyAction);
+            }
+
             nm.notify(id, b.build());
             Log.d(TAG, "bildirim gosterildi: " + title);
         } catch (Throwable t) {
