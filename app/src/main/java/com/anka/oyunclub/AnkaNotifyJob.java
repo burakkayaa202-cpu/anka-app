@@ -50,7 +50,8 @@ public class AnkaNotifyJob extends JobService {
         }
         new Thread(() -> {
             try {
-                // Mesaj/yorum bildirimleri yalnızca FCM tarafından gösterilir.\n                // Eski Firebase polling burada çift bildirim oluşturuyordu.
+                // Mesaj/yorum bildirimleri yalnızca FCM tarafından gösterilir.
+                // Eski Firebase polling burada çift bildirim oluşturuyordu.
                 try { checkPost(); } catch (Throwable t) { Log.e(TAG, "checkPost hata", t); }
                 try { checkUpdateNotification(); } catch (Throwable t) { Log.e(TAG, "update hata", t); }
             } finally {
