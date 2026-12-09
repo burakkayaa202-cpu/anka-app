@@ -1,6 +1,7 @@
 package com.anka.oyunclub;
 
 import android.Manifest;
+import android.app.NotificationManager;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.ComponentName;
@@ -81,7 +82,6 @@ public class MainActivity extends Activity {
     private static final int PERM_STORAGE = 2;
     private static final int PERM_READ_MEDIA = 4;
 
-    // ankaoyunclub.blogspot.com ve ülke uzantılı hali (.com.tr vb.) uygulama içinde açılsın
     private boolean isSiteHost(String host) {
         return host != null && (host.equals(SITE_HOST)
             || host.startsWith("ankaoyunclub.blogspot."));
@@ -119,8 +119,95 @@ public class MainActivity extends Activity {
     private String pendingGoogleToken = null;
     private String pendingGoogleMode = "login";
 
-    private void handleAuthIntent(Intent intent, boolean fromCreate) {
+    private String pendingNotifType = null;
+    private String pendingNotifSender = null;
+    private String pendingNotifStreamId = null;
+    private String pendingNotifUrl = null;
+
+    private void markSeenNow() {
+        getSharedPreferences("anka", MODE_PRIVATE)
+            .edit()
+            .putLong("last_seen_ts", System.currentTimeMillis())
+            .apply();
+    }
+
+    private void dispatchNotificationTarget(String type, String sender, String streamId, String url, boolean fromCreate) {
+        if (type == null || type.isEmpty()) return;
+
+        if ("chat".equalsIgnoreCase(type) && sender != null && !sender.isEmpty()) {
+            String js = "if(window.__ankaOpenChat){window.__ankaOpenChat(" + JSONObject.quote(sender) + ");}"
+                + "else if(window.openChatWith){window.openChatWith(" + JSONObject.quote(sender) + ");}"
+                + "else if(window.openChat){window.openChat(" + JSONObject.quote(sender) + ");}"
+                + "else{location.href=" + JSONObject.quote(SITE + "/?chat=" + Uri.encode(sender)) + ";}";
+            if (!fromCreate && web != null) {
+                web.post(() -> web.evaluateJavascript(js, null));
+            } else {
+                pendingNotifType = type;
+                pendingNotifSender = sender;
+                pendingNotifStreamId = streamId;
+                pendingNotifUrl = url;
+            }
+        } else if ("stream".equalsIgnoreCase(type)) {
+            String targetUrl = (url != null && !url.isEmpty())
+                ? url
+                : (streamId != null && !streamId.isEmpty()
+                    ? SITE + "/?stream=" + Uri.encode(streamId)
+                    : SITE);
+            String js = "if(window.__ankaOpenStream){window.__ankaOpenStream("
+                + JSONObject.quote(streamId == null ? "" : streamId) + "," + JSONObject.quote(targetUrl) + ");}"
+                + "else if(window.openStream){window.openStream("
+                + JSONObject.quote(streamId == null ? "" : streamId) + ");}"
+                + "else{location.href=" + JSONObject.quote(targetUrl) + ";}";
+            if (!fromCreate && web != null) {
+                web.post(() -> web.evaluateJavascript(js, null));
+            } else {
+                pendingNotifType = type;
+                pendingNotifSender = sender;
+                pendingNotifStreamId = streamId;
+                pendingNotifUrl = targetUrl;
+            }
+        } else if (url != null && !url.isEmpty()) {
+            if (!fromCreate && web != null) {
+                final String u = url;
+                web.post(() -> web.loadUrl(u));
+            } else {
+                pendingNotifType = type;
+                pendingNotifSender = sender;
+                pendingNotifStreamId = streamId;
+                pendingNotifUrl = url;
+            }
+        }
+    }
+
+    private void flushPendingNotification() {
+        if (pendingNotifType == null || web == null) return;
+        String t = pendingNotifType;
+        String s = pendingNotifSender;
+        String st = pendingNotifStreamId;
+        String u = pendingNotifUrl;
+        pendingNotifType = null;
+        pendingNotifSender = null;
+        pendingNotifStreamId = null;
+        pendingNotifUrl = null;
+        dispatchNotificationTarget(t, s, st, u, false);
+    }
+
+    private void handleIncomingIntent(Intent intent, boolean fromCreate) {
         if (intent == null) return;
+
+        String type = intent.getStringExtra(AnkaFirebaseService.EXTRA_TYPE);
+        String sender = intent.getStringExtra(AnkaFirebaseService.EXTRA_SENDER);
+        String streamId = intent.getStringExtra(AnkaFirebaseService.EXTRA_STREAM_ID);
+        String url = intent.getStringExtra(AnkaNotifyJob.EXTRA_URL);
+
+        if (type != null && !type.isEmpty()) {
+            intent.removeExtra(AnkaFirebaseService.EXTRA_TYPE);
+            intent.removeExtra(AnkaFirebaseService.EXTRA_SENDER);
+            intent.removeExtra(AnkaFirebaseService.EXTRA_STREAM_ID);
+            intent.removeExtra(AnkaNotifyJob.EXTRA_URL);
+            dispatchNotificationTarget(type, sender, streamId, url, fromCreate);
+        }
+
         Uri data = intent.getData();
         if (data == null || !"ankaapp".equals(data.getScheme()) || !"auth".equals(data.getHost())) return;
         String frag = data.getFragment();
@@ -155,7 +242,7 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleAuthIntent(intent, false);
+        handleIncomingIntent(intent, false);
     }
 
     private boolean receiverRegistered = false;
@@ -170,7 +257,6 @@ public class MainActivity extends Activity {
         return isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed());
     }
 
-    // Logo bir kez çözülür, sonra önbellekten kullanılır
     private void setLogo(ImageView iv) {
         if (logoBmp != null) {
             iv.setImageBitmap(logoBmp);
@@ -232,7 +318,6 @@ public class MainActivity extends Activity {
         setContentView(box);
     }
 
-    // anka.js arka planda önceden okunur, sayfa açılınca hazır olur
     private synchronized String loadFx() {
         if (fxJs != null) return fxJs;
         try {
@@ -872,12 +957,11 @@ public class MainActivity extends Activity {
     private void askNotifPermission() {
         if (Build.VERSION.SDK_INT >= 26) {
             try {
-                android.app.NotificationManager nm =
-                    (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 if (nm != null) {
                     nm.createNotificationChannel(new android.app.NotificationChannel(
                         "anka_bildirim", "Anka Bildirimleri",
-                        android.app.NotificationManager.IMPORTANCE_HIGH));
+                        NotificationManager.IMPORTANCE_HIGH));
                 }
             } catch (Throwable ignored) { }
         }
@@ -989,7 +1073,6 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) { }
 
-        // anka.js'i arka planda önceden oku
         new Thread(this::loadFx).start();
 
         int dark = Color.parseColor("#0B1120");
@@ -1023,7 +1106,6 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        // bazı galeriler file:// yolu döndürüyor; false iken video/dosya okunamıyordu.
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
         s.setLoadsImagesAutomatically(true);
@@ -1042,7 +1124,6 @@ public class MainActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setDatabaseEnabled(true);
 
-        // CAPTCHA muafiyet çerezi WebView'da kalsın
         try {
             CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
@@ -1062,7 +1143,6 @@ public class MainActivity extends Activity {
                 boolean isWeb = "http".equals(scheme) || "https".equals(scheme);
                 if (isWeb && isSiteHost(u.getHost())) return false;
 
-                // Google "olağan dışı trafik" (CAPTCHA) sayfası uygulama içinde çözülsün
                 String gh = u.getHost();
                 String gp = u.getPath();
                 if (isWeb && gh != null && gp != null
@@ -1071,7 +1151,6 @@ public class MainActivity extends Activity {
                     return false;
                 }
 
-                // Sayfa kendiliğinden yönleniyorsa (dokunma yok) uygulama içinde kal
                 if (isWeb && (!r.hasGesture() || !r.isForMainFrame())) {
                     return false;
                 }
@@ -1092,7 +1171,6 @@ public class MainActivity extends Activity {
                 else scheduleLoader();
             }
 
-            // Sayfa görünür olur olmaz splash kalksın
             @Override
             public void onPageCommitVisible(WebView v, String url) {
                 hideSplash();
@@ -1115,6 +1193,7 @@ public class MainActivity extends Activity {
                                 + JSONObject.quote(fToken) + "," + JSONObject.quote(fMode) + ");",
                             null);
                     }
+                    flushPendingNotification();
                 }
                 hideLoader();
                 hideSplash();
@@ -1182,7 +1261,6 @@ public class MainActivity extends Activity {
                     filePathCallback = null;
                 }
 
-                // Android 6-12'de galeriden dosya okumak için depolama izni (ilk seferde sorar)
                 if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 33
                     && MainActivity.this.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
                        != PackageManager.PERMISSION_GRANTED) {
@@ -1233,12 +1311,11 @@ public class MainActivity extends Activity {
 
         if (hasNetwork()) web.loadUrl(SITE);
         else showOffline();
-        handleAuthIntent(getIntent(), true);
+        handleIncomingIntent(getIntent(), true);
 
         watchNetwork();
         web.postDelayed(this::hideSplash, 6000);
 
-        // Ağır olmayan işler sayfa yüklenmeye başladıktan sonra yapılır
         web.postDelayed(() -> {
             if (dead()) return;
             scheduleNotifyJob();
@@ -1265,6 +1342,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         foreground = false;
+        markSeenNow();
         if (web != null) web.onPause();
     }
 
@@ -1272,6 +1350,11 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        markSeenNow();
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancelAll();
+        } catch (Throwable ignored) { }
         if (web != null) web.onResume();
         if (pendingInstall != null && Build.VERSION.SDK_INT >= 26
             && getPackageManager().canRequestPackageInstalls()) {
@@ -1283,6 +1366,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        markSeenNow();
         if (receiverRegistered) {
             try { unregisterReceiver(dlReceiver); } catch (Exception ignored) { }
             receiverRegistered = false;
