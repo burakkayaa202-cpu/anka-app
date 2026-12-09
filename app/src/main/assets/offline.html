@@ -13,9 +13,10 @@
 .of-ic{width:54px;height:54px;filter:drop-shadow(0 0 8px #ff6a00);animation:ofu 1.6s ease-in-out infinite}
 .of-tx{flex:1}
 .of b{display:block;color:#00f0ff;font-size:15px;letter-spacing:2px;text-shadow:0 0 10px currentColor}
-.of span{color:#cbd5e1;font-size:12px}
+.of span{display:block;color:#cbd5e1;font-size:12px}
+.of .of-xp{display:block;color:#facc15;font-size:11px;margin-top:3px;font-weight:bold}
 .of i{width:10px;height:10px;border-radius:50%;background:#ff3b3b;box-shadow:0 0 10px #ff3b3b;animation:ofp 1s infinite alternate}
-#don{width:100%;padding:12px;border:0;border-radius:14px;background:#1e293b;color:#00f0ff;font-weight:bold;font-size:14px}
+#don{width:100%;padding:12px;border:0;border-radius:14px;background:#1e293b;color:#00f0ff;font-weight:bold;font-size:14px;display:flex;align-items:center;justify-content:center;gap:10px;letter-spacing:1.5px;cursor:pointer}
 .of.on{box-shadow:0 0 28px rgba(34,197,94,.7)}
 .of.on:before{background:conic-gradient(#22c55e,#bbf7d0,#16a34a,#22c55e)}
 .of.on b{color:#4ade80}
@@ -25,13 +26,13 @@
 @keyframes ofu{50%{transform:translateY(-5px)}}
 @keyframes ofp{to{opacity:.25}}
 @keyframes ofb{to{transform:scale(.96)}}
-#don{display:flex;align-items:center;justify-content:center;gap:10px;letter-spacing:1.5px}
 .oi{width:20px;height:20px;flex:none;vertical-align:-4px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 4px currentColor)}
 .oi.don{animation:ofd 1.4s linear infinite}
 .oi.uc{animation:ofk .6s ease-in-out infinite alternate}
 .oi.al{color:#ff8c00;width:16px;height:16px;animation:ofp .5s infinite alternate}
 @keyframes ofk{to{transform:translate(3px,-3px)}}
 </style>
+
 <div class="of" id="of"><div class="of-in">
 <svg class="of-ic" viewBox="0 0 100 100">
 <defs><linearGradient id="fg" x1="0" y1="1" x2="1" y2="0">
@@ -39,7 +40,11 @@
 </linearGradient></defs>
 <path fill="url(#fg)" d="M50 10C45 20 48 25 50 30C52 25 55 20 50 10Z M50 32C35 20 10 25 5 45C15 40 25 42 35 50C20 50 10 60 15 70C25 62 38 60 45 65L42 85L50 78L58 85L55 65C62 60 75 62 85 70C90 60 80 50 65 50C75 42 85 40 95 45C90 25 65 20 50 32Z"/>
 </svg>
-<div class="of-tx"><b id="ofB">BAĞLANTI KOPTU</b><span id="ofS">Anka küllerinden dönene kadar oyna!</span></div>
+<div class="of-tx">
+  <b id="ofB">BAĞLANTI KOPTU</b>
+  <span id="ofS">Anka küllerinden dönene kadar oyna!</span>
+  <div class="of-xp" id="ofXp">XP saklandı, internet gelince buluta aktarılır.</div>
+</div>
 <i></i>
 <button id="don">🔄 YENİDEN DENE</button>
 </div></div>
@@ -891,23 +896,60 @@ function gameKomodo(){
  raf=requestAnimationFrame(frame);
 }
 
-/* ---------- XP KAYDI ---------- */
+/* ---------- XP KAYDI (ÇEVRİMDİŞI SAKLA + BULUTA AKTAR) ---------- */
+function applyXpMath(xp){
+ let total=(parseInt(store.get('anka_xp','0'))||0)+xp,pr=parseInt(store.get('anka_prestige','0'))||0,up=false;
+ while(total>=1000){total-=1000;pr++;up=true}
+ store.set('anka_xp',total);store.set('anka_prestige',pr);
+ return{total,pr,up};
+}
+function pushXpCloud(u,total,pr,onDone){
+ if(typeof db==='undefined'||!db||!u)return false;
+ db.ref('users/'+u).update({xp:total,prestige:pr}).then(function(){
+  if(typeof applyUserData==='function')applyUserData();
+  if(typeof loadLeaderboard==='function')loadLeaderboard();
+  if(onDone)onDone();
+ }).catch(function(){});
+ return true;
+}
+function flushPendingXp(){
+ const u=store.get('anka_user','');
+ if(!u)return;
+ const pk='anka_xp_pending_'+u;
+ const pend=parseInt(store.get(pk,'0'))||0;
+ if(pend<=0)return;
+ if(typeof db!=='undefined'&&db){
+  const curXp=parseInt(store.get('anka_xp','0'))||0;
+  const curPr=parseInt(store.get('anka_prestige','0'))||0;
+  store.set(pk,'0');
+  pushXpCloud(u,curXp,curPr,function(){
+   const xpEl=document.getElementById('ofXp');
+   if(xpEl)xpEl.textContent='Bekleyen XP buluta aktarıldı!';
+  });
+ }
+}
 function submitXp(xp){
  if(store.get('anka_isLogged','')!=='true')return ic('warn')+' Giriş yapmadığın için XP kaydedilmedi.';
  xp=Math.min(999999999,Math.max(0,Math.floor(xp)));
  const u=store.get('anka_user','');
- let total=(parseInt(store.get('anka_xp','0'))||0)+xp,pr=parseInt(store.get('anka_prestige','0'))||0,up=false;
- while(total>=1000){total-=1000;pr++;up=true}
- store.set('anka_xp',total);store.set('anka_prestige',pr);
- if(typeof db!=='undefined'&&db&&u){
-  db.ref('users/'+u).update({xp:total,prestige:pr}).then(()=>{
-   if(typeof applyUserData==='function')applyUserData();
-   if(typeof loadLeaderboard==='function')loadLeaderboard();
-  });
- }
+ const res=applyXpMath(xp);
  AudioFX.win();
- return up?ic('trophy')+' Prestij atladın! XP hesabına eklendi.':ic('check')+' XP hesabına otomatik eklendi.';
+ const isOnline=navigator.onLine&&typeof db!=='undefined'&&db&&u;
+ if(!isOnline){
+  if(u){
+   const pk='anka_xp_pending_'+u;
+   const newPend=(parseInt(store.get(pk,'0'))||0)+xp;
+   store.set(pk,String(newPend));
+  }
+  const xpEl=document.getElementById('ofXp');
+  if(xpEl)xpEl.textContent='XP saklandı, internet gelince buluta aktarılır.';
+  return ic('save')+' XP saklandı, internet gelince buluta aktarılır.';
+ }
+ pushXpCloud(u,res.total,res.pr);
+ return res.up?ic('trophy')+' Prestij atladın! XP hesabına eklendi.':ic('check')+' XP hesabına otomatik eklendi.';
 }
+window.addEventListener('online',function(){setTimeout(flushPendingXp,800)});
+setInterval(function(){if(navigator.onLine)flushPendingXp()},6000);
 
 /* ---------- AYARLAR ---------- */
 const chip=(k,v,l)=>`<button class="ar-chip${cfg[k]===v?' on':''}" data-k="${k}" data-v="${v}">${l}</button>`;
@@ -1618,7 +1660,6 @@ html.axl .arcade-hub .ar-pc,html.axl .arcade-hub .axa-li,html.axl .arcade-hub .a
   function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   var rawSet = Storage.prototype.setItem;
 
-  /* ---- 1) Tüm hile engelleri ve XP sınırları kapalı ---- */
   window.ankaAC = {
     bad: function () { return false; },
     xp: function (x) {
@@ -1626,11 +1667,9 @@ html.axl .arcade-hub .ar-pc,html.axl .arcade-hub .axa-li,html.axl .arcade-hub .a
     }
   };
 
-  /* ---- 2) Kaydırma kapalı (oyun alanı) ---- */
   screen.addEventListener('wheel', function (e) { e.preventDefault(); }, { passive: false });
   screen.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
 
-  /* ---- 3) Düşük donanım modu ---- */
   function autoLite() {
     try {
       var c = navigator.connection || {};
@@ -1747,6 +1786,7 @@ function durum(v){
   $("of").classList.toggle("on",v);
   $("ofB").textContent=v?"İNTERNET GELDİ!":"BAĞLANTI KOPTU";
   $("ofS").innerHTML=v?"Anka küllerinden doğdu "+ALEV:"Anka küllerinden dönene kadar oyna!";
+  $("ofXp").style.display=v?"none":"block";
   $("don").innerHTML=v?ROKET+"SİTEYE BAĞLAN":YENILE+"YENİDEN DENE";
 }
 function bak(git){
