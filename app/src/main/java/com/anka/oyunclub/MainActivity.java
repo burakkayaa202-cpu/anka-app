@@ -1,34 +1,22 @@
 package com.anka.oyunclub;
 
 import android.Manifest;
-import android.app.NotificationManager;
-import android.app.job.JobInfo;
-import android.app.job.JobScheduler;
-import android.content.ComponentName;
-import android.content.SharedPreferences;
-import android.provider.Settings;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import android.content.ContentValues;
-import android.provider.MediaStore;
-import android.util.Base64;
-import android.webkit.JavascriptInterface;
-import android.webkit.MimeTypeMap;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.OutputStream;
 import android.animation.ObjectAnimator;
 import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.DownloadManager;
 import android.app.Dialog;
+import android.app.DownloadManager;
+import android.app.NotificationManager;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -41,8 +29,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.Html;
 import android.text.InputType;
+import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -51,8 +42,10 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
+import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -69,8 +62,16 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -131,19 +132,42 @@ public class MainActivity extends Activity {
             .apply();
     }
 
-    private void dispatchNotificationTarget(String type, String sender, String streamId, String url, boolean fromCreate) {
+    private void clearActiveNotifications() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancelAll();
+        } catch (Throwable ignored) { }
+    }
+
+    private void dispatchNotificationTarget(
+            String type,
+            String sender,
+            String streamId,
+            String url,
+            boolean fromCreate
+    ) {
         if (type == null || type.isEmpty()) return;
 
-        if ("chat".equalsIgnoreCase(type) && sender != null && !sender.isEmpty()) {
-            String js = "if(window.__ankaOpenChat){window.__ankaOpenChat(" + JSONObject.quote(sender) + ");}"
-                + "else if(window.openChatWith){window.openChatWith(" + JSONObject.quote(sender) + ");}"
-                + "else if(window.openChat){window.openChat(" + JSONObject.quote(sender) + ");}"
-                + "else{location.href=" + JSONObject.quote(SITE + "/?chat=" + Uri.encode(sender)) + ";}";
+        if ("chat".equalsIgnoreCase(type) && sender != null && !sender.trim().isEmpty()) {
+            String safeSender = sender.trim();
+            String encoded = Uri.encode(safeSender);
+            String js = "(function(){var u=" + JSONObject.quote(safeSender) + ";"
+                + "if(window.__ankaOpenChat){window.__ankaOpenChat(u);return;}"
+                + "if(window.openChatWith){window.openChatWith(u);return;}"
+                + "if(window.openFriendChat){window.openFriendChat(u);return;}"
+                + "if(window.openChat){window.openChat(u);return;}"
+                + "var btns=document.querySelectorAll('[data-user],[data-username],[data-friend],[data-chat-user]');"
+                + "for(var i=0;i<btns.length;i++){"
+                + "var val=(btns[i].getAttribute('data-user')||btns[i].getAttribute('data-username')||btns[i].getAttribute('data-friend')||btns[i].getAttribute('data-chat-user')||'').trim();"
+                + "if(val.toLowerCase()===u.toLowerCase()){btns[i].click();return;}}"
+                + "location.hash='chat='+" + JSONObject.quote(encoded) + ";"
+                + "})();";
+
             if (!fromCreate && web != null) {
                 web.post(() -> web.evaluateJavascript(js, null));
             } else {
                 pendingNotifType = type;
-                pendingNotifSender = sender;
+                pendingNotifSender = safeSender;
                 pendingNotifStreamId = streamId;
                 pendingNotifUrl = url;
             }
@@ -153,11 +177,13 @@ public class MainActivity extends Activity {
                 : (streamId != null && !streamId.isEmpty()
                     ? SITE + "/?stream=" + Uri.encode(streamId)
                     : SITE);
-            String js = "if(window.__ankaOpenStream){window.__ankaOpenStream("
-                + JSONObject.quote(streamId == null ? "" : streamId) + "," + JSONObject.quote(targetUrl) + ");}"
-                + "else if(window.openStream){window.openStream("
-                + JSONObject.quote(streamId == null ? "" : streamId) + ");}"
-                + "else{location.href=" + JSONObject.quote(targetUrl) + ";}";
+            String js = "(function(){var id=" + JSONObject.quote(streamId == null ? "" : streamId)
+                + ",target=" + JSONObject.quote(targetUrl) + ";"
+                + "if(window.__ankaOpenStream){window.__ankaOpenStream(id,target);return;}"
+                + "if(window.openStream){window.openStream(id);return;}"
+                + "if(target && location.href!==target){location.href=target;}"
+                + "})();";
+
             if (!fromCreate && web != null) {
                 web.post(() -> web.evaluateJavascript(js, null));
             } else {
@@ -568,7 +594,7 @@ public class MainActivity extends Activity {
             return;
         }
         final String name = URLUtil.guessFileName(url, cd, mime);
-        ankaDialog("ANKA İNDİRME", "📥 " + name + "\nindirilsin mi?", null, "İNDİR", "İPTAL",
+        ankaDialog("ANKA İNDİRME", "[İNDİR] " + name + "\nindirilsin mi?", null, "İNDİR", "İPTAL",
             (ok, t) -> { if (ok) startDownload(url, ua, cd, mime, name); });
     }
 
@@ -630,13 +656,13 @@ public class MainActivity extends Activity {
                 if (success) {
                     final Uri file = dm.getUriForDownloadedFile(id);
                     final String type = dm.getMimeTypeForDownloadedFile(id);
-                    ankaDialog("ANKA İNDİRME", "✅ " + name + "\nindirildi!", null, "AÇ", "KAPAT",
+                    ankaDialog("ANKA İNDİRME", "[TAMAM] " + name + "\nindirildi.", null, "AÇ", "KAPAT",
                         (ok, t) -> {
                             if (!ok || file == null) return;
                             openFile(file, type);
                         });
                 } else {
-                    ankaDialog("ANKA İNDİRME", "❌ " + name + "\nindirilemedi!", null,
+                    ankaDialog("ANKA İNDİRME", "[HATA] " + name + "\nindirilemedi.", null,
                         "TARAYICIDA AÇ", "KAPAT", (ok, t) -> { if (ok) openExternal(dlUrl); });
                 }
             } catch (Throwable ignored) { }
@@ -762,7 +788,7 @@ public class MainActivity extends Activity {
             clean = "anka_" + System.currentTimeMillis() + (ext != null ? "." + ext : "");
         }
         final String fn = clean;
-        ankaDialog("ANKA İNDİRME", "📥 " + fn + "\nindirilsin mi?", null, "İNDİR", "İPTAL",
+        ankaDialog("ANKA İNDİRME", "[İNDİR] " + fn + "\nindirilsin mi?", null, "İNDİR", "İPTAL",
             (ok, t) -> { if (ok) saveBytes(bytes, mime, fn); });
     }
 
@@ -796,7 +822,7 @@ public class MainActivity extends Activity {
             }
             final Uri file = out;
             ankaDialog("ANKA İNDİRME",
-                "✅ " + fn + "\nindirildi!" + (file == null ? "\n(İndirilenler klasörüne bak)" : ""),
+                "[TAMAM] " + fn + "\nindirildi." + (file == null ? "\n(İndirilenler klasörüne bak)" : ""),
                 null, file != null ? "AÇ" : "TAMAM", file != null ? "KAPAT" : null,
                 (ok, t) -> { if (ok && file != null) openFile(file, mime); });
         } catch (Exception e) {
@@ -882,7 +908,7 @@ public class MainActivity extends Activity {
         if (dead()) return;
         String n = notes == null ? "" : notes.trim();
         if (n.length() > 300) n = n.substring(0, 300) + "...";
-        String msg = "🚀 Yeni sürüm çıktı: " + tag + (n.isEmpty() ? "" : "\n\n" + n);
+        String msg = "[YENİ SÜRÜM] " + tag + (n.isEmpty() ? "" : "\n\n> " + n);
         try {
             ankaDialog("ANKA GÜNCELLEME", msg, null, "GÜNCELLE", "SONRA",
                 (ok, t) -> { if (ok) startUpdateDownload(apkUrl); });
@@ -1351,10 +1377,7 @@ public class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         markSeenNow();
-        try {
-            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            if (nm != null) nm.cancelAll();
-        } catch (Throwable ignored) { }
+        clearActiveNotifications();
         if (web != null) web.onResume();
         if (pendingInstall != null && Build.VERSION.SDK_INT >= 26
             && getPackageManager().canRequestPackageInstalls()) {
