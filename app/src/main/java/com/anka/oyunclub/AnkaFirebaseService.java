@@ -7,7 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.os.Build;
+import android.os.Build;\nimport android.graphics.Color;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.RemoteInput;
@@ -160,6 +160,15 @@ public class AnkaFirebaseService extends FirebaseMessagingService {
         if (manager != null) {
             manager.notify(notifId, builder.build());
         }
+    }
+
+    private static int resolveThemeColor(Context context) {
+        String value = context.getSharedPreferences("anka", Context.MODE_PRIVATE)
+                .getString("notification_theme", "#6C63FF");
+        try {
+            if (value != null && value.matches("#[0-9a-fA-F]{6}")) return Color.parseColor(value);
+        } catch (Throwable ignored) { }
+        return Color.parseColor("#6C63FF");
     }
 
     private static Intent buildTargetIntent(Context context, String type, String sender, String streamId) {
