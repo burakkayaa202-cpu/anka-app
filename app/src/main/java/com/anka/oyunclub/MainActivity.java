@@ -723,6 +723,15 @@ public class MainActivity extends Activity {
 
     private class AnkaBridge {
         @JavascriptInterface
+        public void setNotificationTheme(String color) {
+            String safe = color == null ? "" : color.trim();
+            if (safe.matches("#[0-9a-fA-F]{6}")) {
+                getSharedPreferences("anka", MODE_PRIVATE).edit()
+                    .putString("notification_theme", safe).apply();
+            }
+        }
+
+        @JavascriptInterface
         public void setUser(String user) {
             final String u = user == null ? "" : user.trim();
             SharedPreferences sp = getSharedPreferences("anka", MODE_PRIVATE);
@@ -1210,6 +1219,8 @@ public class MainActivity extends Activity {
                     && !"Anka Çevrimdışı".equals(v.getTitle())) {
                     String js = loadFx();
                     if (!js.isEmpty()) v.evaluateJavascript(js, null);
+                    // Site tema rengini Android bildirimlerinin vurgu rengine aktar.
+                    v.evaluateJavascript("(function(){try{var c=localStorage.getItem('anka_theme_color')||localStorage.getItem('themeColor')||localStorage.getItem('accentColor')||'';if(/^#[0-9a-fA-F]{6}$/.test(c)&&window.AnkaBridge)AnkaBridge.setNotificationTheme(c);}catch(e){}})();", null);
                     if (pendingGoogleToken != null) {
                         final String fToken = pendingGoogleToken;
                         final String fMode = pendingGoogleMode;
