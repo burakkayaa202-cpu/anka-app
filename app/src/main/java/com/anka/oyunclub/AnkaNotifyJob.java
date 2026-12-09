@@ -1,6 +1,5 @@
 package com.anka.oyunclub;
 
-import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -137,7 +136,17 @@ public class AnkaNotifyJob extends JobService {
         if (!last.equals(id)) {
             sp.edit().putString("last_post", id).apply();
             if (!MainActivity.foreground) {
-                showTarget(this, 5555, "📰 Yeni yayın", title, "stream", null, null, postUrl, false);
+                showTarget(
+                    this,
+                    5555,
+                    "[YAYIN] Yeni Yayın",
+                    "> " + title,
+                    "stream",
+                    null,
+                    null,
+                    postUrl,
+                    false
+                );
             }
         }
     }
@@ -152,8 +161,12 @@ public class AnkaNotifyJob extends JobService {
         SharedPreferences sp = getSharedPreferences("anka", MODE_PRIVATE);
         if (!sp.getString("last_notified_version", "").equals(tag)) {
             sp.edit().putString("last_notified_version", tag).apply();
-            show(this, 9999, "🚀 Yeni Sürüm Çıktı: " + tag,
-                "Anka APK'nın yeni sürümü hazır, hemen indir!");
+            show(
+                this,
+                9999,
+                "[GÜNCELLEME] Yeni Sürüm: " + tag,
+                "> Yeni sürüm hazır, hemen indir."
+            );
         }
     }
 
@@ -227,7 +240,7 @@ public class AnkaNotifyJob extends JobService {
             if (o == null) continue;
             long ts = o.optLong("ts", o.optLong("timestamp", 0L));
             if (ts > 0 && lastSeenTs > 0 && ts <= lastSeenTs) {
-                continue; // Zaten uygulamadayken görülmüş mesaj/bildirim
+                continue;
             }
             unreadKeys.add(k);
         }
@@ -235,44 +248,54 @@ public class AnkaNotifyJob extends JobService {
         if (unreadKeys.isEmpty()) return;
 
         if (unreadKeys.size() > 5) {
-            show(this, 1, "🔔 Anka", unreadKeys.size() + " yeni bildirimin var");
+            show(this, 1, "[ANKA] Yeni Bildirimler", "> " + unreadKeys.size() + " yeni bildirimin var.");
             return;
         }
         for (String k : unreadKeys) {
             JSONObject o = res.optJSONObject(k);
             if (o == null) continue;
             String rawType = o.optString("type", "");
-            String from = o.optString("from", "Biri");
-            String text = o.optString("text", "");
+            String from = o.optString("from", o.optString("sender", o.optString("user", "Kullanıcı")));
+            String cleanFrom = from == null ? "" : from.trim();
+            String text = o.optString("text", o.optString("body", o.optString("message", "")));
             String streamId = o.optString("stream_id", o.optString("streamId", ""));
             String url = o.optString("url", "");
 
             String title, body, navType = "general";
             boolean canReply = false;
 
-            if ("msg".equals(rawType) || "chat".equals(rawType)) {
-                title = "💬 " + from;
-                body = text;
+            if ("msg".equalsIgnoreCase(rawType)
+                || "chat".equalsIgnoreCase(rawType)
+                || "dm".equalsIgnoreCase(rawType)
+                || "private_msg".equalsIgnoreCase(rawType)
+                || "friend_msg".equalsIgnoreCase(rawType)) {
+                String displaySender = cleanFrom.isEmpty() ? "Kullanıcı" : cleanFrom;
+                title = "[" + displaySender + "] Kişisinde Mesaj Aldınız.";
+                body = "> " + text;
                 navType = "chat";
-                canReply = !"Biri".equals(from) && !from.trim().isEmpty();
-            } else if ("stream".equals(rawType) || "live".equals(rawType)) {
-                title = "🔴 " + from;
-                body = text.isEmpty() ? "Canlı yayına başladı" : text;
+                canReply = !cleanFrom.isEmpty() && !"Kullanıcı".equals(cleanFrom);
+            } else if ("stream".equalsIgnoreCase(rawType) || "live".equalsIgnoreCase(rawType)) {
+                String displaySender = cleanFrom.isEmpty() ? "Yayıncı" : cleanFrom;
+                title = "[YAYIN] " + displaySender;
+                body = "> " + (text.isEmpty() ? "Canlı yayına başladı." : text);
                 navType = "stream";
-            } else if ("friend".equals(rawType)) {
-                title = "👥 Arkadaşlık isteği";
-                body = from + " sana arkadaşlık isteği gönderdi";
-            } else if ("accepted".equals(rawType)) {
-                title = "✅ Arkadaş oldunuz";
-                body = from + " isteğini kabul etti";
-            } else if ("reply".equals(rawType)) {
-                title = "↩️ " + from;
-                body = "Yorumunu yanıtladı: " + text;
+            } else if ("friend".equalsIgnoreCase(rawType)) {
+                String displaySender = cleanFrom.isEmpty() ? "Kullanıcı" : cleanFrom;
+                title = "[ARKADAŞLIK] " + displaySender;
+                body = "> " + displaySender + " sana arkadaşlık isteği gönderdi.";
+            } else if ("accepted".equalsIgnoreCase(rawType)) {
+                String displaySender = cleanFrom.isEmpty() ? "Kullanıcı" : cleanFrom;
+                title = "[ARKADAŞLIK] " + displaySender;
+                body = "> " + displaySender + " arkadaşlık isteğini kabul etti.";
+            } else if ("reply".equalsIgnoreCase(rawType)) {
+                String displaySender = cleanFrom.isEmpty() ? "Kullanıcı" : cleanFrom;
+                title = "[YANIT] " + displaySender;
+                body = "> Yorumunu yanıtladı: " + text;
             } else {
-                title = "🔔 Anka";
-                body = text;
+                title = "[ANKA] Bildirim";
+                body = "> " + text;
             }
-            showTarget(this, k.hashCode(), title, body, navType, from, streamId, url, canReply);
+            showTarget(this, k.hashCode(), title, body, navType, cleanFrom, streamId, url, canReply);
         }
     }
 
