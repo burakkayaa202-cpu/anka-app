@@ -8,10 +8,8 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.app.DownloadManager;
 import android.app.NotificationManager;
-import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.BroadcastReceiver;
-import android.content.ComponentName;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -986,7 +984,7 @@ public class MainActivity extends Activity {
                 NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 if (nm != null) {
                     nm.createNotificationChannel(new android.app.NotificationChannel(
-                        "anka_bildirim", "Anka Bildirimleri",
+                        AnkaFirebaseService.CHANNEL_ID, "Anka Bildirimleri",
                         NotificationManager.IMPORTANCE_HIGH));
                 }
             } catch (Throwable ignored) { }
@@ -1000,16 +998,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void scheduleNotifyJob() {
+    // Eski sürümlerdeki yerel bildirim taramasını kapat.
+    // Bildirimlerin tek kaynağı Firebase Cloud Messaging'dir.
+    private void cancelLegacyNotificationJob() {
         try {
-            JobScheduler js = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
-            if (js != null && js.getPendingJob(1001) == null) {
-                js.schedule(new JobInfo.Builder(1001, new ComponentName(this, AnkaNotifyJob.class))
-                    .setPeriodic(15 * 60 * 1000L)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPersisted(true)
-                    .build());
-            }
+            JobScheduler scheduler = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
+            if (scheduler != null) scheduler.cancel(1001);
         } catch (Throwable ignored) { }
     }
 
@@ -1088,6 +1082,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        cancelLegacyNotificationJob();
 
         try {
             SharedPreferences cp0 = getSharedPreferences("crash", MODE_PRIVATE);
@@ -1344,7 +1339,6 @@ public class MainActivity extends Activity {
 
         web.postDelayed(() -> {
             if (dead()) return;
-            scheduleNotifyJob();
             registerDlReceiver();
         }, 1500);
     }
