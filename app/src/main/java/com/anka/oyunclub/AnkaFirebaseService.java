@@ -214,7 +214,7 @@ public class AnkaFirebaseService extends FirebaseMessagingService {
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
                 try (OutputStream out = connection.getOutputStream()) {
-                    out.write((""" + token + """).getBytes("UTF-8"));
+                    out.write(("\\"" + token + "\\"").getBytes("UTF-8"));
                 }
                 connection.getResponseCode();
             } catch (Throwable ignored) {
