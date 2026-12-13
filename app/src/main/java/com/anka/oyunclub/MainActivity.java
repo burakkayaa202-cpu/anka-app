@@ -44,6 +44,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.MimeTypeMap;
+import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -70,6 +71,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -106,6 +108,8 @@ public class MainActivity extends Activity {
 
     private final Map<Long, String[]> downloads = new HashMap<>();
     private String[] pendingDl = null;
+        private static final int PERM_MEDIA = 5;
+    private PermissionRequest pendingWebPerm = null;
 
     private static final String APP_VERSION = "1.3.7";
     private static final String REPO = "burakkayaa202-cpu/anka-app";
@@ -683,6 +687,14 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+                if (code == PERM_MEDIA) {
+            PermissionRequest pr = pendingWebPerm;
+            pendingWebPerm = null;
+            if (pr != null) {
+                try { grantWebPermission(pr); } catch (Throwable ignored) { }
+            }
+            return;
+        }
         if (code == PERM_STORAGE && pendingDl != null) {
             String[] p = pendingDl;
             pendingDl = null;
@@ -693,7 +705,65 @@ public class MainActivity extends Activity {
             }
         }
     }
+    // ---- WebView mikrofon/kamera izni (sesli/görüntülü arama) ----
+    private void handleWebPermission(PermissionRequest req) {
+        Uri origin = req.getOrigin();
+        if (origin == null || !isSiteHost(origin.getHost())) {
+            req.deny();
+            return;
+        }
+        ArrayList<String> need = new ArrayList<>();
+        boolean wantsMedia = false;
+        for (String r : req.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) {
+                wantsMedia = true;
+                if (Build.VERSION.SDK_INT >= 23
+                    && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                       != PackageManager.PERMISSION_GRANTED) {
+                    need.add(Manifest.permission.RECORD_AUDIO);
+                }
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                wantsMedia = true;
+                if (Build.VERSION.SDK_INT >= 23
+                    && checkSelfPermission(Manifest.permission.CAMERA)
+                       != PackageManager.PERMISSION_GRANTED) {
+                    need.add(Manifest.permission.CAMERA);
+                }
+            }
+        }
+        if (!wantsMedia) {
+            req.deny();
+            return;
+        }
+        if (need.isEmpty()) {
+            grantWebPermission(req);
+            return;
+        }
+        if (pendingWebPerm != null) {
+            try { pendingWebPerm.deny(); } catch (Throwable ignored) { }
+        }
+        pendingWebPerm = req;
+        requestPermissions(need.toArray(new String[0]), PERM_MEDIA);
+    }
 
+    private void grantWebPermission(PermissionRequest req) {
+        ArrayList<String> ok = new ArrayList<>();
+        for (String r : req.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)
+                && (Build.VERSION.SDK_INT < 23
+                    || checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                       == PackageManager.PERMISSION_GRANTED)) {
+                ok.add(r);
+            } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)
+                && (Build.VERSION.SDK_INT < 23
+                    || checkSelfPermission(Manifest.permission.CAMERA)
+                       == PackageManager.PERMISSION_GRANTED)) {
+                ok.add(r);
+            }
+        }
+        if (ok.isEmpty()) req.deny();
+        else req.grant(ok.toArray(new String[0]));
+    }
     private void handleBlob(String url, String mime) {
         if (url.startsWith("data:")) {
             try {
@@ -1130,7 +1200,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
         s.setLoadsImagesAutomatically(true);
-        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
         s.setUseWideViewPort(true);
@@ -1238,7 +1308,7 @@ public class MainActivity extends Activity {
                 web = null;
                 try {
                     Toast.makeText(MainActivity.this,
-                        "Sayfa bellek yüzünden yenilendi (büyük dosya?)", Toast.LENGTH_LONG).show();
+                        "Sayfa bellek yüzünden yenilendi.", Toast.LENGTH_LONG).show();
                 } catch (Throwable ignored) { }
                 recreate();
                 return true;
@@ -1274,7 +1344,15 @@ public class MainActivity extends Activity {
                     (ok, t) -> { if (ok) result.confirm(t); else result.cancel(); });
                 return true;
             }
+        @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> handleWebPermission(request));
+            }
 
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingWebPerm == request) pendingWebPerm = null;
+            }
             @Override
             public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (filePathCallback != null) {
