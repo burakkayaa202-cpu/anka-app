@@ -810,6 +810,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void retrySite() {
+            new Thread(() -> {
+                final boolean ok = siteAlive();
+                runOnUiThread(() -> {
+                    if (dead()) return;
+                    if (ok) reopenSite();
+                    else Toast.makeText(MainActivity.this,
+                        "Site hâlâ kapalı, açılınca otomatik bağlanacak", Toast.LENGTH_SHORT).show();
+                });
+            }).start();
+        }
+
+        @JavascriptInterface
         public void startGoogleAuth(String mode) {
             final String m = "link".equals(mode) ? "link" : "login";
             runOnUiThread(() -> {
@@ -1108,7 +1121,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void showOffline() {
+    private void showOffline() { showOffline(false); }
+
+    private void showOffline(boolean blocked) {
         if (web == null) return;
         skipLoader = true;
         hideLoader();
@@ -1119,10 +1134,90 @@ public class MainActivity extends Activity {
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             in.close();
-            web.loadDataWithBaseURL(SITE, out.toString("UTF-8"), "text/html", "UTF-8", null);
+            String page = out.toString("UTF-8");
+            if (blocked) page = page.replaceFirst("<head>", "<head><script>window.ANKA_BLOCKED=true;</script>");
+            web.loadDataWithBaseURL(SITE, page, "text/html", "UTF-8", null);
         } catch (Exception e) {
             Toast.makeText(this, "İnternet bağlantısı yok", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    // ---- Site kilitli/kaldırılmışsa minigame ekranı; site gelince otomatik dönüş ----
+    private static final String SITE_MARKER = "firebase";
+    private boolean siteVerified = false;
+    private volatile boolean blockedMode = false;
+    private volatile boolean blockPolling = false;
+
+    private void verifySite(WebView v) {
+        try {
+            v.evaluateJavascript(
+                "(function(){try{return /firebase/i.test(document.documentElement.innerHTML);}catch(e){return true;}})()",
+                value -> {
+                    if ("false".equals(value)) showBlocked();
+                    else siteVerified = true;
+                });
+        } catch (Throwable ignored) { }
+    }
+
+    private void showBlocked() {
+        if (web == null || dead()) return;
+        if (blockedMode && "Anka Çevrimdışı".equals(web.getTitle())) return;
+        blockedMode = true;
+        siteVerified = false;
+        leaveFullscreen();
+        showOffline(true);
+        startBlockPolling();
+    }
+
+    private boolean siteAlive() {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(SITE + "/?anka=" + System.currentTimeMillis()).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent",
+                "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
+            c.setRequestProperty("Cache-Control", "no-cache");
+            if (c.getResponseCode() != 200) return false;
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0 && total < 3000000) { out.write(buf, 0, n); total += n; }
+            in.close();
+            return out.toString("UTF-8").toLowerCase(Locale.ROOT).contains(SITE_MARKER);
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        }
+    }
+
+    private void startBlockPolling() {
+        if (blockPolling) return;
+        blockPolling = true;
+        new Thread(() -> {
+            while (!dead() && blockedMode) {
+                try { Thread.sleep(20000); } catch (InterruptedException e) { break; }
+                if (dead() || !blockedMode) break;
+                if (!hasNetwork()) continue;
+                if (siteAlive()) {
+                    blockPolling = false;
+                    runOnUiThread(this::reopenSite);
+                    return;
+                }
+            }
+            blockPolling = false;
+        }).start();
+    }
+
+    private void reopenSite() {
+        if (dead() || web == null) return;
+        blockedMode = false;
+        siteVerified = false;
+        skipLoader = false;
+        web.loadUrl(SITE);
     }
 
     private void leaveFullscreen() {
@@ -1285,6 +1380,10 @@ public class MainActivity extends Activity {
                             null);
                     }
                     flushPendingNotification();
+                    if (!siteVerified) verifySite(v);
+                } else if (pu != null && pu.getHost() != null
+                    && pu.getHost().endsWith("blogger.com")) {
+                    showBlocked();
                 }
                 hideLoader();
                 hideSplash();
@@ -1297,6 +1396,21 @@ public class MainActivity extends Activity {
                     hideLoader();
                     showOffline();
                 }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView v, WebResourceRequest r,
+                                            android.webkit.WebResourceResponse e) {
+                try {
+                    if (r.isForMainFrame() && e.getStatusCode() >= 400
+                        && isSiteHost(r.getUrl().getHost())) {
+                        String p = r.getUrl().getPath();
+                        if (p == null || p.isEmpty() || "/".equals(p)) {
+                            hideLoader();
+                            showBlocked();
+                        }
+                    }
+                } catch (Throwable ignored) { }
             }
 
             @Override
