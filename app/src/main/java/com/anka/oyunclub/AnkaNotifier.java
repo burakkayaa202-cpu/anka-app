@@ -111,9 +111,9 @@ public final class AnkaNotifier {
                 c.setVibrationPattern(CALL_VIBRATION);
                 c.enableLights(true);
                 c.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-                AudioAttributes aa = new AudioAttributes.Builder()
+                               AudioAttributes aa = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIC)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build();
                 c.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), aa);
                 nm.createNotificationChannel(c);
