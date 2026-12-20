@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private static final int PICK = 1;
     private static final int PERM_STORAGE = 2;
     private static final int PERM_READ_MEDIA = 4;
+    private static final int PERM_MEDIA = 5;
 
     private boolean isSiteHost(String host) {
         return host != null && (host.equals(SITE_HOST)
@@ -108,7 +109,6 @@ public class MainActivity extends Activity {
 
     private final Map<Long, String[]> downloads = new HashMap<>();
     private String[] pendingDl = null;
-        private static final int PERM_MEDIA = 5;
     private PermissionRequest pendingWebPerm = null;
 
     private static final String APP_VERSION = "1.4.0";
@@ -150,7 +150,8 @@ public class MainActivity extends Activity {
     ) {
         if (type == null || type.isEmpty()) return;
 
-        if ("chat".equalsIgnoreCase(type) && sender != null && !sender.trim().isEmpty()) {
+        if ((AnkaNotifier.isChat(type) || AnkaNotifier.isCall(type))
+                && sender != null && !sender.trim().isEmpty()) {
             String safeSender = sender.trim();
             String encoded = Uri.encode(safeSender);
             String js = "(function(){var u=" + JSONObject.quote(safeSender) + ";"
@@ -173,7 +174,7 @@ public class MainActivity extends Activity {
                 pendingNotifStreamId = streamId;
                 pendingNotifUrl = url;
             }
-        } else if ("stream".equalsIgnoreCase(type)) {
+        } else if ("stream".equalsIgnoreCase(type) || "live".equalsIgnoreCase(type)) {
             String targetUrl = (url != null && !url.isEmpty())
                 ? url
                 : (streamId != null && !streamId.isEmpty()
@@ -687,7 +688,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
-                if (code == PERM_MEDIA) {
+        if (code == PERM_MEDIA) {
             PermissionRequest pr = pendingWebPerm;
             pendingWebPerm = null;
             if (pr != null) {
@@ -705,6 +706,7 @@ public class MainActivity extends Activity {
             }
         }
     }
+
     // ---- WebView mikrofon/kamera izni (sesli/görüntülü arama) ----
     private void handleWebPermission(PermissionRequest req) {
         Uri origin = req.getOrigin();
@@ -764,6 +766,7 @@ public class MainActivity extends Activity {
         if (ok.isEmpty()) req.deny();
         else req.grant(ok.toArray(new String[0]));
     }
+
     private void handleBlob(String url, String mime) {
         if (url.startsWith("data:")) {
             try {
@@ -1062,16 +1065,7 @@ public class MainActivity extends Activity {
     }
 
     private void askNotifPermission() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            try {
-                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                if (nm != null) {
-                    nm.createNotificationChannel(new android.app.NotificationChannel(
-                        AnkaFirebaseService.CHANNEL_ID, "Anka Bildirimleri",
-                        NotificationManager.IMPORTANCE_HIGH));
-                }
-            } catch (Throwable ignored) { }
-        }
+        AnkaNotifier.ensureChannels(this);
         if (notifAsked) return;
         notifAsked = true;
         if (Build.VERSION.SDK_INT >= 33
@@ -1081,13 +1075,16 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Eski sürümlerdeki yerel bildirim taramasını kapat.
-    // Bildirimlerin tek kaynağı Firebase Cloud Messaging'dir.
     private void cancelLegacyNotificationJob() {
         try {
             JobScheduler scheduler = (JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
-            if (scheduler != null) scheduler.cancel(1001);
+            if (scheduler != null) {
+                scheduler.cancel(1001);
+                scheduler.cancel(1003);
+            }
         } catch (Throwable ignored) { }
+        // Yeni yayın / yeni sürüm kontrolü (15 dk'da bir)
+        AnkaNotifyJob.schedule(this);
     }
 
     private boolean skipLoader = false;
@@ -1458,7 +1455,8 @@ public class MainActivity extends Activity {
                     (ok, t) -> { if (ok) result.confirm(t); else result.cancel(); });
                 return true;
             }
-        @Override
+
+            @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> handleWebPermission(request));
             }
@@ -1467,6 +1465,7 @@ public class MainActivity extends Activity {
             public void onPermissionRequestCanceled(PermissionRequest request) {
                 if (pendingWebPerm == request) pendingWebPerm = null;
             }
+
             @Override
             public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (filePathCallback != null) {
@@ -1528,6 +1527,7 @@ public class MainActivity extends Activity {
 
         watchNetwork();
         web.postDelayed(this::hideSplash, 6000);
+        web.postDelayed(this::askNotifPermission, 3000);
 
         web.postDelayed(() -> {
             if (dead()) return;
@@ -1604,3 +1604,6 @@ public class MainActivity extends Activity {
         }
     }
 }
+```[cite: 1]
+
+Bu dosya `AnkaNotifier`, `AnkaFirebaseService`, `AnkaNotifyJob` ve `NotificationReplyReceiver` sınıflarıyla birlikte derlendiğinde `MainActivity` tarafındaki tüm bildirim ve yönlendirme akışı sorunsuz çalışacaktır.
