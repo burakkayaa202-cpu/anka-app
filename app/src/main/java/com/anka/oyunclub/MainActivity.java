@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     private String[] pendingDl = null;
     private PermissionRequest pendingWebPerm = null;
 
-    private static final String APP_VERSION = "1.4.0";
+    private static final String APP_VERSION = "1.4.1";
     private static final String REPO = "burakkayaa202-cpu/anka-app";
     private long updateId = -1;
     private Uri pendingInstall = null;
