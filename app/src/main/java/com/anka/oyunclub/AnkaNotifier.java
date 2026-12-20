@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
-import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
 
@@ -23,8 +22,8 @@ import java.util.Map;
 public final class AnkaNotifier {
     private AnkaNotifier() { }
 
-    public static final String CH_GENERAL = "anka_general_v2";
-    public static final String CH_CALLS = "anka_calls_v2";
+    public static final String CH_GENERAL = "anka_general_v3";
+    public static final String CH_CALLS = "anka_calls_v3";
     public static final String ACTION_DECLINE = "com.anka.oyunclub.ACTION_DECLINE";
 
     private static final String TAG = "ANKA";
@@ -89,8 +88,9 @@ public final class AnkaNotifier {
                 (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
 
-            // Eski çift kanalları temizle
-            for (String old : new String[]{"anka_bildirim", "anka_notifications_channel"}) {
+            // Eski kanalları temizle
+            for (String old : new String[]{"anka_bildirim", "anka_notifications_channel",
+                                           "anka_general_v2", "anka_calls_v2"}) {
                 if (nm.getNotificationChannel(old) != null) nm.deleteNotificationChannel(old);
             }
 
@@ -100,6 +100,11 @@ public final class AnkaNotifier {
                 g.setDescription("Mesajlar, yayınlar, yorum yanıtları ve duyurular");
                 g.enableVibration(true);
                 g.setVibrationPattern(MSG_VIBRATION);
+                g.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
                 nm.createNotificationChannel(g);
             }
 
@@ -111,7 +116,7 @@ public final class AnkaNotifier {
                 c.setVibrationPattern(CALL_VIBRATION);
                 c.enableLights(true);
                 c.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-                               AudioAttributes aa = new AudioAttributes.Builder()
+                AudioAttributes aa = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build();
@@ -152,7 +157,6 @@ public final class AnkaNotifier {
             Log.d(TAG, "tekrar bildirim bastirildi: " + title);
             return;
         }
-        // ID içerikten türetilir: aynı bildirim tekrar gelirse yenisi eklenmez, eskisinin yerine geçer.
         post(ctx, fp.hashCode() & 0x7fffffff, title, body, type, sender, streamId, url);
     }
 
@@ -225,8 +229,6 @@ public final class AnkaNotifier {
             }
 
             if (chat && !empty(sender)) {
-                b.setGroup("anka_chat_" + sender);
-
                 RemoteInput remoteInput = new RemoteInput.Builder(AnkaFirebaseService.KEY_REPLY_TEXT)
                     .setLabel(sender + " kişisine yanıt yaz...")
                     .build();
@@ -249,7 +251,7 @@ public final class AnkaNotifier {
             }
 
             Notification n = b.build();
-            if (call) n.flags |= Notification.FLAG_INSISTENT; // zil/titreşim süre dolana kadar tekrar eder
+            if (call) n.flags |= Notification.FLAG_INSISTENT; // süre dolana kadar zil/titreşim tekrar eder
             nm.notify(id, n);
             Log.d(TAG, "bildirim gosterildi: " + title);
         } catch (Throwable t) {
