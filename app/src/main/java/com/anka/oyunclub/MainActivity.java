@@ -1604,6 +1604,3 @@ public class MainActivity extends Activity {
         }
     }
 }
-```[cite: 1]
-
-Bu dosya `AnkaNotifier`, `AnkaFirebaseService`, `AnkaNotifyJob` ve `NotificationReplyReceiver` sınıflarıyla birlikte derlendiğinde `MainActivity` tarafındaki tüm bildirim ve yönlendirme akışı sorunsuz çalışacaktır.
